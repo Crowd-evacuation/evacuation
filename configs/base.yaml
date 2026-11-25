@@ -1,0 +1,28 @@
+# базовый сценарий: все выходы открыты
+map: maps/test_room.txt
+seed: 42
+n_agents: 100
+mechanism: baseline        # baseline | informers | guides | dispatcher
+
+# доли и число координаторов
+share_guides: 0.05
+n_informers: 2
+known_exits_share: 0.3     # доля людей, знающих все выходы
+
+# параметры поля пола
+k_s: 3.0                   # чувствительность к статическому полю (знание здания)
+k_d: 1.0                   # чувствительность к следам (стадность)
+mu: 0.3                    # трение при конфликте за клетку
+trail_alpha: 0.2           # диффузия следов
+trail_delta: 0.2           # затухание следов
+
+# восприятие и сообщения
+vision: 5                  # радиус обзора агента, клеток
+message_radius: 6          # радиус рассылки сообщений, клеток
+
+# события
+block_exit: null           # например {exit: A, at_step: 0}
+
+# время
+step_seconds: 0.3
+max_steps: 3000

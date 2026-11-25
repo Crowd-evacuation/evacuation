@@ -1,0 +1,20 @@
+# окружение
+.venv/
+venv/
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# ide
+.idea/
+.vscode/
+
+# система
+.DS_Store
+Thumbs.db
