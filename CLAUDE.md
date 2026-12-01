@@ -123,8 +123,12 @@ p_ij ∝ exp(-k_s · S_ij) · exp(k_d · D_ij) · (1 - n_ij) · ξ_ij
 | `model.trail(cell)` | значение поля следов | 1 | 2 |
 | `model.is_free(cell)` | не стена, не заблокированный выход, не занята | 1 | 2 |
 | `model.neighbors(cell)` | 8 соседних клеток в пределах карты | 1 | 2 |
-| `model.agents_in_radius(cell, r)` | агенты в радиусе `r` клеток | 1 | 2, 3 |
-| `model.visible_exits(cell, r)` | видимые выходы в радиусе `r` | 1 | 2, 3 |
+| `model.agents` | список агентов, которые ещё в здании | 1 | 2, 3 |
+| `model.config` | словарь параметров из конфига | 1 | все |
+| `model.rng` | генератор случайных чисел (`np.random.Generator`, seed из конфига) | 1 | все |
+| `model.step_count` | номер текущего шага | 1 | 2, 3 |
+| `model.agents_in_radius(cell, r)` | агенты в радиусе `r` клеток (может включать самого агента) | 1 | 2, 3 |
+| `model.visible_exits(cell, r)` | список id выходов, видимых в радиусе `r` | 1 | 2, 3 |
 | `agent.decide()` | обновить знания и панику, выбрать выход | 2 | 1 |
 | `agent.choose_cell()` | вернуть желаемую клетку | 2 | 1 |
 | `agent.receive(message)` | принять сообщение, обновить известные выходы | 2 | 3 |
@@ -133,6 +137,9 @@ p_ij ∝ exp(-k_s · S_ij) · exp(k_d · D_ij) · (1 - n_ij) · ξ_ij
 
 Поля агента-человека: `pos`, `known_exits`, `target_exit`, `speed` (0–1), `k_s`, `k_d`,
 `panic` (0–1), `vision`, `exit_time`, `exit_used`.
+
+Агент не читает `model.blocked` напрямую: о закрытом выходе он узнаёт, только если видит
+его сам (`visible_exits`) или получил сообщение.
 
 Сообщение (`messages.Message`): `type="exit_status"`, `exit_id`, `status` (`free` | `blocked` |
 `crowded`), `step`, `sender`.
