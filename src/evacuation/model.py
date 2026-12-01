@@ -5,47 +5,191 @@
 и координация (участник 3). Менять имена и смысл только по договорённости.
 """
 
+import math
+from pathlib import Path
+
+import numpy as np
+
+from evacuation.agents import Evacuee
+from evacuation.fields import static_field, update_trails
+from evacuation.floorplan import load_map, validate_map
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_path(path):
+    """Найти файл по пути из конфига: от текущей папки, а если нет, от корня проекта."""
+    path = Path(path)
+    if path.is_absolute() or path.exists():
+        return path
+    return PROJECT_ROOT / path
+
 
 class EvacuationModel:
     """Модель эвакуации: сетка, выходы, поля, агенты и шаг симуляции."""
 
-    def __init__(self, config):
-        """Создать модель по словарю конфигурации (см. configs/base.yaml)."""
+    def __init__(self, config, populate=True):
+        """Создать модель по словарю конфигурации (см. configs/base.yaml).
+
+        Args:
+            config: словарь параметров.
+            populate: расставить n_agents агентов сразу (False удобно для тестов).
+        """
         self.config = config
-        self.grid = None          # массив, 0 пол, 1 стена
-        self.exits = {}           # {id выхода: список клеток}
-        self.blocked = set()      # id заблокированных выходов
-        self.static_fields = {}   # {id выхода: массив расстояний}
-        self.trails = None        # поле следов
+        self.rng = np.random.default_rng(config.get("seed"))
+
+        self.grid, self.exits = load_map(resolve_path(config["map"]))
+        validate_map(self.grid, self.exits)
+        # обратный словарь: клетка -> id выхода
+        self.exit_of_cell = {cell: e for e, cells in self.exits.items() for cell in cells}
+
+        self.static_fields = {e: static_field(self.grid, cells) for e, cells in self.exits.items()}
+        self.trails = np.zeros(self.grid.shape)
+        self.blocked = set()
+
+        self.agents = []          # кто ещё в здании
+        self.evacuated = []       # кто вышел, с exit_time и exit_used
+        self.occupied = {}        # клетка -> агент
         self.step_count = 0
         self.messages_sent = 0
-        # TODO (участник 1): загрузить карту, посчитать поля, расставить агентов
+
+        main_exit = config.get("main_exit")
+        if main_exit is not None and main_exit not in self.exits:
+            raise ValueError(f"В main_exit указан несуществующий выход {main_exit!r}")
+
+        self.block_events = self._parse_block_events(config.get("block_exit"))
+        self.apply_events()
+        if populate:
+            self.populate()
+
+    # подготовка
+
+    def _parse_block_events(self, value):
+        """Привести block_exit из конфига к списку {exit, at_step} и проверить id выходов."""
+        if not value:
+            return []
+        events = value if isinstance(value, list) else [value]
+        for event in events:
+            if event["exit"] not in self.exits:
+                raise ValueError(f"В block_exit указан несуществующий выход {event['exit']!r}")
+        return events
+
+    def apply_events(self):
+        """Закрыть выходы, время которых пришло (at_step <= текущего шага)."""
+        for event in self.block_events:
+            if event.get("at_step", 0) <= self.step_count:
+                self.blocked.add(event["exit"])
+
+    def populate(self):
+        """Расставить n_agents агентов по случайным свободным клеткам пола.
+
+        Доля known_exits_share знает все выходы. Остальные знают только главный выход
+        main_exit (обычно вход, через который пришли), а если он не задан, один случайный.
+        Скорость каждого агента случайная в диапазоне [speed_min, speed_max].
+        """
+        cfg = self.config
+        n = cfg["n_agents"]
+        floor = [
+            (int(r), int(c)) for r, c in zip(*np.nonzero(self.grid == 0))
+            if (int(r), int(c)) not in self.exit_of_cell
+        ]
+        if n > len(floor):
+            raise ValueError(f"Агентов ({n}) больше, чем свободных клеток пола ({len(floor)})")
+
+        exit_ids = sorted(self.exits)
+        main_exit = cfg.get("main_exit")
+        speed_min = cfg.get("speed_min", 1.0)
+        speed_max = cfg.get("speed_max", 1.0)
+        for i in self.rng.choice(len(floor), size=n, replace=False):
+            if self.rng.random() < cfg["known_exits_share"]:
+                known = exit_ids
+            elif main_exit is not None:
+                known = [main_exit]
+            else:
+                known = [exit_ids[self.rng.integers(len(exit_ids))]]
+            speed = float(self.rng.uniform(speed_min, speed_max))
+            self.add_agent(Evacuee(self, floor[i], known, speed=speed, k_s=cfg["k_s"],
+                                   k_d=cfg["k_d"], vision=cfg["vision"]))
+
+    def add_agent(self, agent):
+        """Добавить агента в модель и занять его клетку."""
+        if agent.pos in self.occupied:
+            raise ValueError(f"Клетка {agent.pos} уже занята")
+        self.agents.append(agent)
+        self.occupied[agent.pos] = agent
+
+    def _rebuild_occupied(self):
+        """Пересобрать словарь занятых клеток по списку агентов."""
+        self.occupied = {a.pos: a for a in self.agents}
 
     # интерфейс для агентов
 
     def distance_to_exit(self, cell, exit_id):
         """Значение статического поля выхода exit_id в клетке."""
-        raise NotImplementedError
+        return float(self.static_fields[exit_id][cell])
 
     def trail(self, cell):
         """Значение поля следов в клетке."""
-        raise NotImplementedError
+        return float(self.trails[cell])
+
+    def in_bounds(self, cell):
+        """True, если клетка внутри карты."""
+        r, c = cell
+        return 0 <= r < self.grid.shape[0] and 0 <= c < self.grid.shape[1]
 
     def is_free(self, cell):
         """True, если клетка не стена, не заблокированный выход и не занята."""
-        raise NotImplementedError
+        if not self.in_bounds(cell) or self.grid[cell] == 1:
+            return False
+        if self.exit_of_cell.get(cell) in self.blocked:
+            return False
+        return cell not in self.occupied
 
     def neighbors(self, cell):
         """8 соседних клеток (соседство Мура) в пределах карты."""
-        raise NotImplementedError
+        r, c = cell
+        result = []
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                if (dr, dc) != (0, 0) and self.in_bounds((r + dr, c + dc)):
+                    result.append((r + dr, c + dc))
+        return result
 
     def agents_in_radius(self, cell, radius):
-        """Агенты на расстоянии не больше radius клеток."""
-        raise NotImplementedError
+        """Агенты на евклидовом расстоянии не больше radius клеток (включая стоящего в cell).
+
+        Перебираем только клетки квадрата вокруг cell, а не всех агентов, так быстрее.
+        """
+        r0, c0 = cell
+        k = int(radius)
+        found = []
+        for r in range(r0 - k, r0 + k + 1):
+            for c in range(c0 - k, c0 + k + 1):
+                agent = self.occupied.get((r, c))
+                if agent is not None and math.dist(cell, (r, c)) <= radius:
+                    found.append(agent)
+        return found
 
     def visible_exits(self, cell, radius):
         """Выходы, которые видны из клетки в радиусе radius (сквозь стены не видно)."""
-        raise NotImplementedError
+        visible = []
+        for exit_id, cells in self.exits.items():
+            for target in cells:
+                if math.dist(cell, target) <= radius and self.line_of_sight(cell, target):
+                    visible.append(exit_id)
+                    break
+        return visible
+
+    def line_of_sight(self, a, b):
+        """True, если на отрезке между клетками a и b нет стен."""
+        steps = max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+        for i in range(steps + 1):
+            t = i / steps if steps else 0.0
+            r = round(a[0] + (b[0] - a[0]) * t)
+            c = round(a[1] + (b[1] - a[1]) * t)
+            if self.grid[r, c] == 1:
+                return False
+        return True
 
     # интерфейс для координации (реализует участник 3)
 
@@ -56,9 +200,56 @@ class EvacuationModel:
     # шаг симуляции
 
     def step(self):
-        """Один шаг: decide, choose_cell, конфликты, движение, следы, выход, метрики."""
-        raise NotImplementedError
+        """Один шаг: decide, choose_cell, конфликты, движение, следы, выход."""
+        self.step_count += 1
+        self.apply_events()
+        self._rebuild_occupied()
+
+        for agent in list(self.agents):
+            agent.decide()
+
+        # все выбирают клетку одновременно, по состоянию на начало шага
+        wishes = {}
+        for agent in self.agents:
+            if self.rng.random() >= agent.speed:
+                continue  # медленный агент пропускает такт
+            cell = agent.choose_cell()
+            if cell != agent.pos:
+                wishes.setdefault(cell, []).append(agent)
+
+        vacated = self._resolve_conflicts(wishes)
+        self.trails = update_trails(self.trails, vacated, self.grid,
+                                    self.config["trail_alpha"], self.config["trail_delta"])
+        self._remove_evacuated()
+
+    def _resolve_conflicts(self, wishes):
+        """Передвинуть агентов; при споре за клетку с вероятностью mu не идёт никто.
+
+        Returns:
+            список клеток, которые агенты покинули на этом шаге.
+        """
+        vacated = []
+        for cell, group in wishes.items():
+            if len(group) > 1 and self.rng.random() < self.config["mu"]:
+                continue
+            winner = group[self.rng.integers(len(group))]
+            del self.occupied[winner.pos]
+            vacated.append(winner.pos)
+            winner.pos = cell
+            self.occupied[cell] = winner
+        return vacated
+
+    def _remove_evacuated(self):
+        """Убрать агентов, стоящих на клетке открытого выхода."""
+        for agent in list(self.agents):
+            exit_id = self.exit_of_cell.get(agent.pos)
+            if exit_id is not None and exit_id not in self.blocked:
+                agent.exit_time = self.step_count
+                agent.exit_used = exit_id
+                self.agents.remove(agent)
+                del self.occupied[agent.pos]
+                self.evacuated.append(agent)
 
     def is_finished(self):
         """True, если все эвакуировались или достигнут max_steps."""
-        raise NotImplementedError
+        return not self.agents or self.step_count >= self.config["max_steps"]
