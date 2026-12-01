@@ -25,8 +25,12 @@ class Evacuee:
         self.model = model
         self.pos = pos
         self.known_exits = set(known_exits)
+        self.known_blocked = set()
+        self.known_crowded = set()
         self.target_exit = None
         self.speed = speed
+        self.base_k_s = k_s
+        self.base_k_d = k_d
         self.k_s = k_s
         self.k_d = k_d
         self.vision = vision
@@ -36,25 +40,57 @@ class Evacuee:
 
     def decide(self):
         """Обновить знания и панику, выбрать целевой выход."""
-        open_exits = self.known_exits - self.model.blocked
+        self.look_around()
+        self.update_panic()
+        self.choose_exit()
+
+    def look_around(self):
+        """Запомнить выходы в радиусе обзора и заметить, если какой-то закрыт."""
+        for exit_id in self.model.visible_exits(self.pos, self.vision):
+            self.known_exits.add(exit_id)
+            if exit_id in self.model.blocked:
+                self.learn_blocked(exit_id)
+
+    def update_panic(self):
+        """Паника растёт в толпе и спадает, когда вокруг свободно."""
+        cfg = self.model.config
+        crowd = [
+            a for a in self.model.agents_in_radius(self.pos, cfg["panic_crowd_radius"])
+            if a is not self
+        ]
+        if len(crowd) >= cfg["panic_crowd_limit"]:
+            self.panic += cfg["panic_rise"]
+        else:
+            self.panic -= cfg["panic_decay"]
+        self.panic = min(max(self.panic, 0.0), 1.0)
+
+        # паника: меньше опираемся на знание здания, больше идём за толпой
+        self.k_s = self.base_k_s * (1 - cfg["panic_ks_drop"] * self.panic)
+        self.k_d = self.base_k_d * (1 + cfg["panic_kd_gain"] * self.panic)
+
+    def choose_exit(self):
+        """Выбрать ближайший открытый выход, по возможности не переполненный."""
+        open_exits = self.known_exits - self.known_blocked
         if not open_exits:
             self.target_exit = None
             return
+        calm = open_exits - self.known_crowded
+        candidates = calm if calm else open_exits
         self.target_exit = min(
-            open_exits, key=lambda e: self.model.distance_to_exit(self.pos, e)
+            candidates, key=lambda e: self.model.distance_to_exit(self.pos, e)
         )
 
     def choose_cell(self):
-        """Вернуть клетку, в которую агент хочет шагнуть (сам не двигается)."""
-        if self.target_exit is None:
-            return self.pos
+        """Вернуть клетку, в которую агент хочет шагнуть (сам не двигается).
 
+        Если выход не выбран, агент идёт только по следам, то есть за толпой.
+        """
         cells = [self.pos] + [c for c in self.model.neighbors(self.pos) if self.model.is_free(c)]
-        scores = np.array([
-            -self.k_s * self.model.distance_to_exit(c, self.target_exit)
-            + self.k_d * self.model.trail(c)
-            for c in cells
-        ])
+        scores = np.array([self.k_d * self.model.trail(c) for c in cells])
+        if self.target_exit is not None:
+            scores -= self.k_s * np.array([
+                self.model.distance_to_exit(c, self.target_exit) for c in cells
+            ])
         # вычитаем максимум, иначе exp уходит в 0 на больших картах
         weights = np.exp(scores - scores.max())
         i = self.model.rng.choice(len(cells), p=weights / weights.sum())
@@ -62,4 +98,24 @@ class Evacuee:
 
     def receive(self, message):
         """Принять сообщение и обновить список известных выходов."""
-        raise NotImplementedError
+        if message.type != "exit_status":
+            return
+        exit_id = message.exit_id
+        self.known_exits.add(exit_id)
+        if message.status == "blocked":
+            self.learn_blocked(exit_id)
+        elif message.status == "crowded":
+            self.known_crowded.add(exit_id)
+        elif message.status == "free":
+            self.known_blocked.discard(exit_id)
+            self.known_crowded.discard(exit_id)
+        self.choose_exit()
+
+    def learn_blocked(self, exit_id):
+        """Отметить выход закрытым; если шли к нему, паника резко растёт."""
+        if exit_id in self.known_blocked:
+            return
+        self.known_blocked.add(exit_id)
+        self.known_crowded.discard(exit_id)
+        if exit_id == self.target_exit:
+            self.panic = min(self.panic + self.model.config["panic_blocked_jump"], 1.0)
