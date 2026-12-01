@@ -6,6 +6,8 @@ import pytest
 
 from evacuation.agents import Evacuee
 from evacuation.config import load_config
+from evacuation.guide import Guide
+from evacuation.informer import Informer
 from evacuation.model import EvacuationModel
 from evacuation.run import main, summary
 
@@ -136,3 +138,56 @@ def test_summary_counts_exits():
     model = run_to_end(EvacuationModel(make_config(n_agents=10)))
     text = summary(model)
     assert "Вышло: 10" in text
+
+
+def test_exit_blocked_in_the_middle():
+    config = make_config(n_agents=60, block_exit={"exit": "A", "at_step": 10})
+    model = EvacuationModel(config)
+    for _ in range(9):
+        model.step()
+    assert "A" not in model.blocked
+    model.step()
+    assert "A" in model.blocked
+    before = sum(a.exit_used == "A" for a in model.evacuated)
+    run_to_end(model)
+    after = sum(a.exit_used == "A" for a in model.evacuated)
+    assert after == before   # после закрытия через A больше никто не вышел
+
+
+def test_baseline_has_no_informers_or_guides():
+    model = EvacuationModel(make_config(n_agents=30))
+    assert model.informers == []
+    assert not any(isinstance(a, Guide) for a in model.agents)
+
+
+def test_informers_are_placed_and_called(monkeypatch):
+    calls = []
+    monkeypatch.setattr(Informer, "step", lambda self: calls.append(self.pos))
+    config = make_config(n_agents=20, mechanism="informers",
+                         informer_positions=[[2, 10], [7, 20]])
+    model = EvacuationModel(config)
+    assert [i.pos for i in model.informers] == [(2, 10), (7, 20)]
+    assert all(i.radius == config["message_radius"] for i in model.informers)
+    model.step()
+    model.step()
+    assert calls == [(2, 10), (7, 20), (2, 10), (7, 20)]
+
+
+@pytest.mark.parametrize("positions", [[], [[0, 0]], [[2, 29]], [[50, 50]]])
+def test_bad_informer_positions_raise(positions):
+    config = make_config(mechanism="informers", informer_positions=positions)
+    with pytest.raises(ValueError):
+        EvacuationModel(config, populate=False)
+
+
+def test_guides_replace_share_of_agents():
+    model = EvacuationModel(make_config(n_agents=100, mechanism="guides", share_guides=0.1))
+    guides = [a for a in model.agents if isinstance(a, Guide)]
+    assert len(model.agents) == 100 and len(guides) == 10
+    assert all(g.known_exits == {"A", "B"} for g in guides)
+    assert all(model.occupied[g.pos] is g for g in guides)
+
+
+def test_unknown_mechanism_raises():
+    with pytest.raises(ValueError):
+        EvacuationModel(make_config(mechanism="magic"), populate=False)
