@@ -127,6 +127,8 @@ p_ij ∝ exp(-k_s · S_ij) · exp(k_d · D_ij) · (1 - n_ij) · ξ_ij
 | `model.config` | словарь параметров из конфига | 1 | все |
 | `model.rng` | генератор случайных чисел (`np.random.Generator`, seed из конфига) | 1 | все |
 | `model.step_count` | номер текущего шага | 1 | 2, 3 |
+| `model.evacuated` | список вышедших агентов (с `exit_time` и `exit_used`) | 1 | 2, 3 |
+| `model.add_agent(agent)` | добавить агента и занять его клетку (агентов добавлять только так) | 1 | 2, 3 |
 | `model.agents_in_radius(cell, r)` | агенты в радиусе `r` клеток (может включать самого агента) | 1 | 2, 3 |
 | `model.visible_exits(cell, r)` | список id выходов, видимых в радиусе `r` | 1 | 2, 3 |
 | `agent.decide()` | обновить знания и панику, выбрать выход | 2 | 1 |
