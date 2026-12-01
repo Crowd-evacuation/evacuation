@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from evacuation.fields import static_field
+from evacuation.fields import static_field, update_trails
 
 
 def test_open_room_distances():
@@ -53,3 +53,28 @@ def test_several_exit_cells():
     grid = np.zeros((1, 5), dtype=int)
     dist = static_field(grid, [(0, 0), (0, 4)])
     assert list(dist[0]) == [0, 1, 2, 1, 0]
+
+
+def test_trails_grow_where_agents_left():
+    grid = np.zeros((5, 5), dtype=int)
+    trails = np.zeros((5, 5))
+    new = update_trails(trails, [(2, 2)], grid, alpha=0.0, delta=0.0)
+    assert new[2, 2] == 1 and new.sum() == 1
+
+
+def test_trails_diffuse_and_decay():
+    grid = np.zeros((5, 5), dtype=int)
+    trails = np.zeros((5, 5))
+    trails[2, 2] = 1.0
+    new = update_trails(trails, [], grid, alpha=0.4, delta=0.5)
+    # часть следа ушла к соседям, всё вместе затухло вдвое
+    assert new[2, 2] < 1 and new[1, 2] > 0 and new[2, 3] > 0
+    assert np.isclose(new.sum(), 0.5)
+
+
+def test_no_trails_in_walls():
+    grid = np.zeros((3, 3), dtype=int)
+    grid[1, 2] = 1
+    trails = np.zeros((3, 3))
+    new = update_trails(trails, [(1, 1)], grid, alpha=0.5, delta=0.0)
+    assert new[1, 2] == 0

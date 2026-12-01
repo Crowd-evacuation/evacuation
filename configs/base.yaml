@@ -8,6 +8,9 @@ mechanism: baseline        # baseline | informers | guides | dispatcher
 share_guides: 0.05
 n_informers: 2
 known_exits_share: 0.3     # доля людей, знающих все выходы
+main_exit: A               # выход, который знают все остальные (null = случайный)
+speed_min: 0.7             # минимальная скорость (вероятность шагнуть на такте)
+speed_max: 1.0             # максимальная скорость
 
 # параметры поля пола
 k_s: 3.0                   # чувствительность к статическому полю (знание здания)
