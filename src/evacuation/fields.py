@@ -71,4 +71,17 @@ def update_trails(trails, vacated, grid, alpha, delta):
     Returns:
         новый массив следов.
     """
-    raise NotImplementedError
+    new = trails.astype(float)
+    for cell in vacated:
+        new[cell] += 1.0
+
+    # диффузия: доля alpha уходит поровну в 4 соседние клетки
+    spread = alpha * new
+    padded = np.pad(spread, 1)
+    incoming = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4
+    new = new - spread + incoming
+
+    # затухание и обнуление в стенах
+    new *= 1 - delta
+    new[grid == 1] = 0.0
+    return new
