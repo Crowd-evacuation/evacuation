@@ -13,6 +13,10 @@ import numpy as np
 from evacuation.agents import Evacuee
 from evacuation.fields import static_field, update_trails
 from evacuation.floorplan import load_map, validate_map
+from evacuation.guide import Guide
+from evacuation.informer import Informer
+
+MECHANISMS = ("baseline", "informers", "guides", "dispatcher")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -47,7 +51,8 @@ class EvacuationModel:
         self.trails = np.zeros(self.grid.shape)
         self.blocked = set()
 
-        self.agents = []          # кто ещё в здании
+        self.agents = []          # кто ещё в здании (люди и проводники)
+        self.informers = []       # информаторы стоят на месте и не эвакуируются
         self.evacuated = []       # кто вышел, с exit_time и exit_used
         self.occupied = {}        # клетка -> агент
         self.step_count = 0
@@ -57,10 +62,21 @@ class EvacuationModel:
         if main_exit is not None and main_exit not in self.exits:
             raise ValueError(f"В main_exit указан несуществующий выход {main_exit!r}")
 
+        self.mechanism = config.get("mechanism", "baseline")
+        if self.mechanism not in MECHANISMS:
+            known = ", ".join(MECHANISMS)
+            raise ValueError(f"Неизвестный механизм {self.mechanism!r}, есть: {known}")
+        if self.mechanism == "dispatcher":
+            raise NotImplementedError("Механизм dispatcher пока не реализован")
+
         self.block_events = self._parse_block_events(config.get("block_exit"))
         self.apply_events()
+        if self.mechanism == "informers":
+            self.place_informers()
         if populate:
             self.populate()
+            if self.mechanism == "guides":
+                self.make_guides()
 
     # подготовка
 
@@ -110,6 +126,35 @@ class EvacuationModel:
             speed = float(self.rng.uniform(speed_min, speed_max))
             self.add_agent(Evacuee(self, floor[i], known, speed=speed, k_s=cfg["k_s"],
                                    k_d=cfg["k_d"], vision=cfg["vision"]))
+
+    def place_informers(self):
+        """Поставить информаторов в клетки из informer_positions.
+
+        Информатор не занимает клетку (люди могут проходить через неё), но стоять он должен
+        на полу, не в стене и не в выходе.
+        """
+        positions = self.config.get("informer_positions") or []
+        if not positions:
+            raise ValueError("Для механизма informers нужен непустой список informer_positions")
+        for raw in positions:
+            pos = (int(raw[0]), int(raw[1]))
+            if not self.in_bounds(pos) or self.grid[pos] == 1 or pos in self.exit_of_cell:
+                raise ValueError(f"Информатор в клетке {pos}: это не пол внутри карты")
+            self.informers.append(Informer(self, pos, self.config["message_radius"]))
+
+    def make_guides(self):
+        """Сделать проводниками долю share_guides людей (не меньше одного).
+
+        Проводник знает все выходы, остальные параметры берёт от человека, которого заменяет.
+        """
+        n = max(1, round(self.config["share_guides"] * len(self.agents)))
+        exit_ids = sorted(self.exits)
+        for i in self.rng.choice(len(self.agents), size=n, replace=False):
+            old = self.agents[i]
+            guide = Guide(self, old.pos, exit_ids, speed=old.speed, k_s=old.base_k_s,
+                          k_d=old.base_k_d, vision=old.vision)
+            self.agents[i] = guide
+            self.occupied[guide.pos] = guide
 
     def add_agent(self, agent):
         """Добавить агента в модель и занять его клетку."""
@@ -207,6 +252,10 @@ class EvacuationModel:
 
         for agent in list(self.agents):
             agent.decide()
+
+        # информаторы рассылают сообщения до того, как люди выбирают клетку
+        for informer in self.informers:
+            informer.step()
 
         # все выбирают клетку одновременно, по состоянию на начало шага
         wishes = {}

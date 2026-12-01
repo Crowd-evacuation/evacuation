@@ -6,7 +6,7 @@ mechanism: baseline        # baseline | informers | guides | dispatcher
 
 # доли и число координаторов
 share_guides: 0.05
-n_informers: 2
+informer_positions: []     # клетки [row, col] информаторов, свои для каждой карты
 known_exits_share: 0.3     # доля людей, знающих все выходы
 main_exit: A               # выход, который знают все остальные (null = случайный)
 speed_min: 0.7             # минимальная скорость (вероятность шагнуть на такте)

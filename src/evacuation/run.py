@@ -50,6 +50,8 @@ def summary(model):
     ]
     for exit_id in sorted(model.exits):
         lines.append(f"Через выход {exit_id}: {by_exit.get(exit_id, 0)}")
+    if model.mechanism == "informers":
+        lines.append(f"Сообщений отправлено: {model.messages_sent}")
     return "\n".join(lines)
 
 
