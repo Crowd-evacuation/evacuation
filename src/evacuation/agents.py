@@ -5,6 +5,7 @@
 """
 
 import math
+from collections import Counter
 
 import numpy as np
 
@@ -41,6 +42,7 @@ class Evacuee:
         self.panic = 0.0
         self.exit_time = None
         self.exit_used = None
+        self.visited = Counter()  # клетка -> сколько раз в ней был
 
     def decide(self):
         """Обновить знания и панику, выбрать целевой выход."""
@@ -51,6 +53,7 @@ class Evacuee:
 
     def look_around(self):
         """Запомнить выходы в радиусе обзора и заметить, если какой-то закрыт."""
+        self.visited[self.pos] += 1
         for exit_id in self.model.visible_exits(self.pos, self.vision):
             self.known_exits.add(exit_id)
             if exit_id in self.model.blocked:
@@ -103,7 +106,8 @@ class Evacuee:
     def choose_cell(self):
         """Вернуть клетку, в которую агент хочет шагнуть (сам не двигается).
 
-        Если выход не выбран, агент идёт только по следам, то есть за толпой.
+        Если выход не выбран, агент ищет его: идёт за толпой по следам
+        и предпочитает клетки, где ещё не был.
         """
         cells = [self.pos] + [c for c in self.model.neighbors(self.pos) if self.model.is_free(c)]
         scores = np.array([self.k_d * self.model.trail(c) for c in cells])
@@ -111,6 +115,9 @@ class Evacuee:
             scores -= self.k_s * np.array([
                 self.model.distance_to_exit(c, self.target_exit) for c in cells
             ])
+        else:
+            visits = np.array([self.visited[c] for c in cells])
+            scores -= self.model.config["explore_visited"] * visits
         # вычитаем максимум, иначе exp уходит в 0 на больших картах
         weights = np.exp(scores - scores.max())
         i = self.model.rng.choice(len(cells), p=weights / weights.sum())
