@@ -1,0 +1,5 @@
+extends: ../frkt.yaml
+mechanism: guides
+n_agents: 200
+block_exit: {exit: B, at_step: 0}
+share_guides: 0.05

@@ -1,0 +1,1 @@
+{extends: ../frkt.yaml, mechanism: baseline, n_agents: 100}
