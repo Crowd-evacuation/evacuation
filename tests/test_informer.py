@@ -40,6 +40,19 @@ def test_informer_reports_blocked_exit_once():
     assert model.messages_sent == sent
 
 
+def test_informer_is_silent_when_everyone_is_behind_wall():
+    model = informer_room([[5, 12]])
+    informer = model.informers[0]
+    informer.knowledge["A"] = "blocked"
+    agent = add(model, (3, 12))           # рядом, но за стеной (4, 12)
+
+    informer.step()
+    informer.step()
+
+    assert model.messages_sent == 0       # не повторяет сообщение, которое не слышно
+    assert "A" not in agent.known_blocked
+
+
 def test_radio_passes_news_to_far_informer():
     model = informer_room([NEAR_A, FAR], block={"exit": "A", "at_step": 0})
     agent = add(model, (5, 4))            # рядом с дальним информатором

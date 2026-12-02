@@ -6,7 +6,8 @@
 Информаторы связаны между собой рацией: если один заметил, что состояние выхода
 изменилось, он сразу передаёт это остальным информаторам. Поэтому информатор в середине
 коридора, который сам выходов не видит, тоже может рассказать людям, что лестница закрыта.
-Людям информатор передаёт сведения только голосом, в радиусе radius (через send_message).
+Людям информатор передаёт сведения только голосом, в радиусе radius (через send_message),
+и через стены его не слышно.
 """
 
 from evacuation.messages import BLOCKED, CROWDED, FREE, exit_status
@@ -93,7 +94,11 @@ class Informer:
         которому его ещё не говорили. Так число сообщений показывает, сколько раз
         информатору пришлось заговорить, а не просто число шагов.
         """
-        nearby = self.model.agents_in_radius(self.pos, self.radius)
+        # людей за стеной не считаем: они не услышат, и сообщение повторялось бы каждый шаг
+        nearby = [
+            agent for agent in self.model.agents_in_radius(self.pos, self.radius)
+            if self.model.line_of_sight(self.pos, agent.pos)
+        ]
         for exit_id in sorted(self.knowledge):
             status = self.knowledge[exit_id]
             told = self.told.setdefault((exit_id, status), set())
