@@ -18,24 +18,36 @@ def plan_image(model):
     return img
 
 
+def xy(cells):
+    """Клетки (row, col) в точки (x, y) для scatter."""
+    if not cells:
+        return np.empty((0, 2))
+    return np.array(cells)[:, ::-1]
+
+
 def run_animation(model):
     """Показать анимацию: план, агенты по состоянию, выходы, метрики."""
     fig, ax = plt.subplots()
     plan = ax.imshow(plan_image(model), cmap=PLAN_COLORS, vmin=0, vmax=3)
-    dots = ax.scatter([], [], c=[], cmap="coolwarm", vmin=0, vmax=1, s=30)
-    fig.colorbar(dots, ax=ax, label="Паника")
+    people = ax.scatter([], [], c=[], cmap="coolwarm", vmin=0, vmax=1, s=30)
+    guides = ax.scatter([], [], marker="*", s=150, c="gold", edgecolors="black",
+                        label="Проводник")
+    if model.informers:
+        ax.scatter(*xy([i.pos for i in model.informers]).T, marker="^", s=80, c="purple",
+                   label="Информатор")
+    fig.colorbar(people, ax=ax, label="Паника")
+    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.02), ncol=2, frameon=False)
     ax.set_xticks([])
     ax.set_yticks([])
 
     def draw():
         plan.set_data(plan_image(model))
-        if model.agents:
-            pos = np.array([a.pos for a in model.agents])
-            dots.set_offsets(pos[:, ::-1])
-            dots.set_array(np.array([a.panic for a in model.agents]))
-        else:
-            dots.set_offsets(np.empty((0, 2)))
-        ax.set_title(f"Шаг {model.step_count}, осталось {len(model.agents)}")
+        humans = [a for a in model.agents if not a.is_guide]
+        people.set_offsets(xy([a.pos for a in humans]))
+        people.set_array(np.array([a.panic for a in humans]))
+        guides.set_offsets(xy([a.pos for a in model.agents if a.is_guide]))
+        ax.set_title(f"Шаг {model.step_count}, осталось {len(model.agents)}, "
+                     f"вышло {len(model.evacuated)}")
 
     def frames():
         while not model.is_finished():
