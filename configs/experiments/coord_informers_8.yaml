@@ -1,0 +1,13 @@
+extends: ../frkt.yaml
+mechanism: informers
+n_agents: 200
+block_exit: {exit: B, at_step: 0}
+informer_positions:
+- [20, 43]
+- [26, 189]
+- [20, 111]
+- [20, 236]
+- [20, 9]
+- [20, 76]
+- [20, 151]
+- [20, 211]

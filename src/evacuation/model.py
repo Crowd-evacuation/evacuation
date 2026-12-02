@@ -239,8 +239,26 @@ class EvacuationModel:
     # интерфейс для координации (реализует участник 3)
 
     def send_message(self, sender, message, radius):
-        """Доставить сообщение всем агентам в радиусе и учесть его в messages_sent."""
-        raise NotImplementedError
+        """Доставить сообщение всем агентам в радиусе и учесть его в messages_sent.
+
+        Сообщение слышат люди и проводники на евклидовом расстоянии не больше radius клеток
+        от отправителя (как голос или мегафон: стены не мешают). Сам отправитель сообщение
+        не получает. Одна рассылка считается одним сообщением, сколько бы людей его ни
+        услышало.
+
+        Args:
+            sender: отправитель (информатор или агент), нужен только его pos.
+            message: messages.Message.
+            radius: радиус рассылки, клеток.
+
+        Returns:
+            список агентов, которым доставлено сообщение.
+        """
+        recipients = [a for a in self.agents_in_radius(sender.pos, radius) if a is not sender]
+        for agent in recipients:
+            agent.receive(message)
+        self.messages_sent += 1
+        return recipients
 
     # шаг симуляции
 
