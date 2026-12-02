@@ -41,6 +41,20 @@ def test_message_reaches_only_agents_in_radius():
     assert model.messages_sent == 1           # одна рассылка = одно сообщение
 
 
+def test_message_does_not_pass_through_wall():
+    model = empty_room()
+    sender = add(model, (5, 12))
+    behind_wall = add(model, (3, 12))     # расстояние 2, между ними стена (4, 12)
+    same_side = add(model, (7, 12))       # расстояние 2, стен нет
+    message = exit_status("A", "blocked", step=0, sender=0)
+
+    recipients = model.send_message(sender, message, 3)
+
+    assert recipients == [same_side]
+    assert "A" in same_side.known_blocked
+    assert "A" not in behind_wall.known_blocked
+
+
 def test_message_tells_about_unknown_exit():
     model = empty_room()
     agent = add(model, (5, 5), known=["A"])

@@ -242,9 +242,9 @@ class EvacuationModel:
         """Доставить сообщение всем агентам в радиусе и учесть его в messages_sent.
 
         Сообщение слышат люди и проводники на евклидовом расстоянии не больше radius клеток
-        от отправителя (как голос или мегафон: стены не мешают). Сам отправитель сообщение
-        не получает. Одна рассылка считается одним сообщением, сколько бы людей его ни
-        услышало.
+        от отправителя, если между ними нет стен (через стены не слышно). Сам отправитель
+        сообщение не получает. Одна рассылка считается одним сообщением, сколько бы людей
+        его ни услышало.
 
         Args:
             sender: отправитель (информатор или агент), нужен только его pos.
@@ -254,7 +254,10 @@ class EvacuationModel:
         Returns:
             список агентов, которым доставлено сообщение.
         """
-        recipients = [a for a in self.agents_in_radius(sender.pos, radius) if a is not sender]
+        recipients = [
+            a for a in self.agents_in_radius(sender.pos, radius)
+            if a is not sender and self.line_of_sight(sender.pos, a.pos)
+        ]
         for agent in recipients:
             agent.receive(message)
         self.messages_sent += 1
