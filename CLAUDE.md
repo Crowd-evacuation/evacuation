@@ -137,6 +137,7 @@ p_ij ∝ exp(-k_s · S_ij) · exp(k_d · D_ij) · (1 - n_ij) · ξ_ij
 | `model.add_agent(agent)` | добавить агента и занять его клетку (агентов добавлять только так) | 1 | 2, 3 |
 | `model.agents_in_radius(cell, r)` | агенты в радиусе `r` клеток (может включать самого агента) | 1 | 2, 3 |
 | `model.visible_exits(cell, r)` | список id выходов, видимых в радиусе `r` | 1 | 2, 3 |
+| `model.line_of_sight(a, b)` | True, если между клетками нет стен | 1 | 2 |
 | `model.mechanism` | `baseline` \| `informers` \| `guides` \| `dispatcher` из конфига | 1 | все |
 | `model.informers` | список информаторов (они не в `model.agents` и не эвакуируются) | 1 | 2, 3 |
 | `model.messages_sent` | счётчик сообщений, увеличивает `send_message` | 1 | 3 |
