@@ -4,11 +4,15 @@
 нижний уровень (реактивный) выбирает соседнюю клетку по формуле поля пола.
 """
 
+import math
+
 import numpy as np
 
 
 class Evacuee:
     """Человек, эвакуирующийся из здания."""
+
+    is_guide = False
 
     def __init__(self, model, pos, known_exits, speed, k_s, k_d, vision):
         """Создать агента.
@@ -43,6 +47,7 @@ class Evacuee:
         self.look_around()
         self.update_panic()
         self.choose_exit()
+        self.follow_guide()
 
     def look_around(self):
         """Запомнить выходы в радиусе обзора и заметить, если какой-то закрыт."""
@@ -79,6 +84,21 @@ class Evacuee:
         self.target_exit = min(
             candidates, key=lambda e: self.model.distance_to_exit(self.pos, e)
         )
+
+    def follow_guide(self):
+        """Если рядом виден проводник, идти к его выходу."""
+        radius = self.model.config["guide_follow_radius"]
+        guides = [
+            a for a in self.model.agents_in_radius(self.pos, radius)
+            if a.is_guide and a.target_exit is not None
+            and a.target_exit not in self.known_blocked
+            and self.model.line_of_sight(self.pos, a.pos)
+        ]
+        if not guides:
+            return
+        nearest = min(guides, key=lambda g: math.dist(g.pos, self.pos))
+        self.known_exits.add(nearest.target_exit)
+        self.target_exit = nearest.target_exit
 
     def choose_cell(self):
         """Вернуть клетку, в которую агент хочет шагнуть (сам не двигается).
