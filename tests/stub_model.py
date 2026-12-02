@@ -26,6 +26,7 @@ class StubModel:
         self.config = load_config(ROOT / "configs" / "base.yaml")
         self.blocked = set()
         self.agents = []
+        self.informers = []
         self.evacuated = []
         self.step_count = 0
         self.rng = np.random.default_rng(seed)
