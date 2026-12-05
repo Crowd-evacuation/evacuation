@@ -18,6 +18,15 @@ from evacuation.informer import Informer
 
 MECHANISMS = ("baseline", "informers", "guides")
 
+# свойства, которые model.add_agent ставит агенту, если их у него ещё нет
+AGENT_DEFAULTS = {
+    "start_step": 0,        # шаг, с которого агент начинает двигаться
+    "is_panicker": False,
+    "is_skeptic": False,
+    "group_id": None,
+    "smoke_dose": 0.0,
+}
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -112,11 +121,16 @@ class EvacuationModel:
             self.pending_events.remove(event)
 
     def populate(self):
-        """Расставить n_agents агентов по случайным свободным клеткам пола.
+        """Расставить n_agents людей и разыграть их свойства.
+
+        Случайность разыгрывается проходами в постоянном порядке: сначала позиции всех людей,
+        потом знание выходов, скорость, время реакции, паникёры, скептики, группы. Каждый
+        проход тянет случайные числа всегда, даже если доля равна 0. Поэтому включение одной
+        возможности (например, паникёров) не сдвигает позиции и скорости остальных людей,
+        и серии экспериментов с одним seed сравниваются честно.
 
         Доля known_exits_share знает все выходы. Остальные знают только главный выход
         main_exit (обычно вход, через который пришли), а если он не задан, один случайный.
-        Скорость каждого агента случайная в диапазоне [speed_min, speed_max].
         """
         cfg = self.config
         n = cfg["n_agents"]
@@ -127,20 +141,87 @@ class EvacuationModel:
         if n > len(floor):
             raise ValueError(f"Агентов ({n}) больше, чем свободных клеток пола ({len(floor)})")
 
+        # 1. позиции
+        cells = [floor[i] for i in self.rng.choice(len(floor), size=n, replace=False)]
+
+        # 2. знание выходов
         exit_ids = sorted(self.exits)
         main_exit = cfg.get("main_exit")
-        speed_min = cfg.get("speed_min", 1.0)
-        speed_max = cfg.get("speed_max", 1.0)
-        for i in self.rng.choice(len(floor), size=n, replace=False):
-            if self.rng.random() < cfg["known_exits_share"]:
+        knows_all = self.rng.random(n) < cfg["known_exits_share"]
+        random_exit = self.rng.integers(len(exit_ids), size=n)
+
+        # 3. скорость
+        speeds = self.rng.uniform(cfg.get("speed_min", 1.0), cfg.get("speed_max", 1.0), size=n)
+
+        for i, cell in enumerate(cells):
+            if knows_all[i]:
                 known = exit_ids
             elif main_exit is not None:
                 known = [main_exit]
             else:
-                known = [exit_ids[self.rng.integers(len(exit_ids))]]
-            speed = float(self.rng.uniform(speed_min, speed_max))
-            self.add_agent(Evacuee(self, floor[i], known, speed=speed, k_s=cfg["k_s"],
+                known = [exit_ids[random_exit[i]]]
+            self.add_agent(Evacuee(self, cell, known, speed=float(speeds[i]), k_s=cfg["k_s"],
                                    k_d=cfg["k_d"], vision=cfg["vision"]))
+
+        # 4. время реакции: секунды из [premove_min, premove_max] переводим в шаги
+        seconds = self.rng.uniform(cfg["premove_min"], cfg["premove_max"], size=n)
+        # 5, 6. паникёры и скептики
+        panickers = self.rng.random(n) < cfg["share_panickers"]
+        skeptics = self.rng.random(n) < cfg["share_skeptics"]
+        for agent, sec, panicker, skeptic in zip(self.agents, seconds, panickers, skeptics):
+            agent.start_step = round(sec / cfg["step_seconds"])
+            agent.is_panicker = bool(panicker)
+            agent.is_skeptic = bool(skeptic)
+
+        # 7. группы
+        self.make_groups()
+
+    def make_groups(self):
+        """Объединить долю share_in_groups людей в группы и поставить членов рядом.
+
+        Размер группы случайный от group_size_min до group_size_max. Лидер группы остаётся на
+        своём месте, остальных переставляем в ближайшие свободные клетки пола вокруг него.
+        Лидер — тот, кто знает больше выходов (при равенстве меньший id). Группа трогается
+        вместе: всем ставится время реакции лидера. Если в конце осталось меньше
+        group_size_min людей, они остаются без группы.
+        """
+        cfg = self.config
+        target = round(cfg["share_in_groups"] * len(self.agents))
+        order = self.rng.permutation(len(self.agents))
+        lo, hi = cfg["group_size_min"], cfg["group_size_max"]
+        taken = 0
+        while target - taken >= lo:
+            size = min(int(self.rng.integers(lo, hi + 1)), target - taken)
+            members = [self.agents[i] for i in order[taken:taken + size]]
+            taken += size
+            group_id = len(self.groups)
+            leader = min(members, key=lambda a: (-len(a.known_exits), a.id))
+            for agent, cell in zip([m for m in members if m is not leader],
+                                   self._free_cells_near(leader.pos, size - 1)):
+                del self.occupied[agent.pos]
+                agent.pos = cell
+                self.occupied[cell] = agent
+            for agent in members:
+                agent.group_id = group_id
+                agent.start_step = leader.start_step
+            self.groups[group_id] = members
+
+    def _free_cells_near(self, start, k):
+        """Ближайшие к start свободные клетки пола (не выходы), не больше k штук.
+
+        Обход в ширину по полу через 8 соседей, так что клетки идут в порядке удаления.
+        """
+        found, seen, queue = [], {start}, [start]
+        while queue and len(found) < k:
+            cell = queue.pop(0)
+            for nb in self.neighbors(cell):
+                if nb in seen or self.grid[nb] == 1 or nb in self.exit_of_cell or self.fire[nb]:
+                    continue
+                seen.add(nb)
+                queue.append(nb)
+                if nb not in self.occupied:
+                    found.append(nb)
+        return found[:k]
 
     def place_informers(self):
         """Поставить информаторов в клетки из informer_positions.
@@ -175,6 +256,11 @@ class EvacuationModel:
             guide = Guide(self, old.pos, exit_ids, speed=old.speed, k_s=old.base_k_s,
                           k_d=old.base_k_d, vision=old.vision)
             guide.id = old.id   # проводник занимает место человека и его номер
+            guide.start_step = 0   # проводник обучен и выходит сразу
+            guide.group_id = old.group_id
+            if old.group_id is not None:
+                group = self.groups[old.group_id]
+                group[group.index(old)] = guide
             self.agents[i] = guide
             self.occupied[guide.pos] = guide
 
@@ -184,6 +270,10 @@ class EvacuationModel:
             raise ValueError(f"Клетка {agent.pos} уже занята")
         agent.id = self.next_agent_id
         self.next_agent_id += 1
+        # свойства по умолчанию, их могут поменять populate и make_groups
+        for name, value in AGENT_DEFAULTS.items():
+            if not hasattr(agent, name):
+                setattr(agent, name, value)
         self.agents.append(agent)
         self.occupied[agent.pos] = agent
 
