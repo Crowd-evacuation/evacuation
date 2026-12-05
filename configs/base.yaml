@@ -42,3 +42,61 @@ block_exit: null           # например {exit: A, at_step: 0}
 # время
 step_seconds: 0.3
 max_steps: 3000
+
+# точки-кандидаты для информаторов, упорядоченные по важности (свои для каждой карты)
+informer_candidates: []
+
+# время реакции (с); premove_max: 0 = все идут сразу
+premove_min: 0
+premove_max: 0
+premove_min_reaction: 1.0      # меньше этого ожидание не сокращается
+premove_factor_informer: 0.2   # за каждое новое сообщение информатора
+premove_factor_guide: 0.9      # за каждый шаг, пока виден проводник
+premove_factor_social: 0.95    # за каждый шаг, пока видно >= premove_social идущих
+premove_factor_smoke: 0.8      # за каждый шаг, пока видит дым
+premove_smoke_level: 0.1       # с какой густоты дым в клетке считается видимым
+premove_social: 3
+premove_notice_radius: 8       # клеток
+
+# заразная паника; 0 = выключена
+panic_contagion: 0.0
+panic_level: 0.5               # с какого уровня человек считается паникующим (метрика)
+
+# пожар и дым
+fire: null                     # {cell: [r, c], at_step: 0} или список таких
+fire_spread_prob: 0.01         # вероятность за шаг поджечь соседнюю клетку пола
+smoke_sources: []              # [{cell: [r, c], at_step: 0}], дым без огня
+smoke_emission: 0.5            # сколько дыма за шаг даёт горящая клетка или источник
+smoke_alpha: 0.5               # какая доля дыма клетки за шаг уходит соседям-полу
+smoke_delta: 0.002             # какая доля дыма исчезает за шаг (вентиляция)
+smoke_vision_drop: 0.8         # обзор = vision · (1 − smoke_vision_drop · smoke)
+smoke_speed_drop: 0.5          # скорость · (1 − smoke_speed_drop · smoke)
+smoke_panic_rise: 0.05         # рост паники за шаг · smoke
+k_smoke: 3.0                   # насколько люди избегают дыма
+smoke_dose_limit: 30.0         # сумма дыма по шагам, после которой человек пострадал
+
+# убеждения и доверие
+trust_informer: 1.0
+trust_rumor: 0.5
+trust_group: 1.0
+share_skeptics: 0.0            # доля скептиков
+skeptic_trust: 0.0             # во сколько раз скептик меньше верит информаторам и слухам
+belief_decay: 0.0
+
+# слухи; rumor_repeats: 0 = выключены
+rumor_repeats: 0               # сколько раз пересказать одну новость
+rumor_cooldown: 3              # с между пересказами одной новости
+talk_radius: 2                 # клеток
+
+# паникёры и ложь
+share_panickers: 0.0
+panic_lie_threshold: 0.7
+lie_modes: [exaggerate, deny]
+
+# группы
+share_in_groups: 0.0
+group_size_min: 2
+group_size_max: 4
+group_max_dist: 3              # клеток, дальше — группа «растянулась»
+group_max_wait: 20             # с, дольше не ждёт
+k_group: 1.0
