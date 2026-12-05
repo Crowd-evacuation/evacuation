@@ -85,9 +85,12 @@ def test_group_leader_knows_most_exits():
 
 def test_guide_takes_place_in_group():
     model = EvacuationModel(make_config(n_agents=60, share_in_groups=1.0, mechanism="guides",
-                                        share_guides=0.5))
+                                        share_guides=0.5, premove_max=60))
     guides = [a for a in model.agents if isinstance(a, Guide)]
     assert all(g.start_step == 0 for g in guides)
     for members in model.groups.values():
         assert all(m in model.agents for m in members)   # заменённых людей в группах нет
+        if any(isinstance(m, Guide) for m in members):
+            assert all(m.start_step == 0 for m in members)   # группа выходит с проводником
     assert any(g.group_id is not None for g in guides)
+

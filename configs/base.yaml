@@ -73,7 +73,7 @@ smoke_vision_drop: 0.8         # обзор = vision · (1 − smoke_vision_drop
 smoke_speed_drop: 0.5          # скорость · (1 − smoke_speed_drop · smoke)
 smoke_panic_rise: 0.05         # рост паники за шаг · smoke
 k_smoke: 3.0                   # насколько люди избегают дыма
-smoke_dose_limit: 30.0         # сумма дыма по шагам, после которой человек пострадал
+smoke_dose_limit: 30.0         # сумма дыма по шагам, после которой человек становится жертвой
 
 # убеждения и доверие
 trust_informer: 1.0
