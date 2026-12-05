@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from evacuation import fire
 from evacuation.agents import Evacuee
 from evacuation.fields import static_field, update_trails
 from evacuation.floorplan import load_map, validate_map
@@ -89,7 +90,10 @@ class EvacuationModel:
 
         self.block_events = self._parse_block_events(config.get("block_exit"))
         self.pending_events = list(self.block_events)   # ещё не наступившие события
+        self.fire_events = self._parse_cell_events(config.get("fire"), "fire")
+        self.smoke_events = self._parse_cell_events(config.get("smoke_sources"), "smoke_sources")
         self.apply_events()
+        fire.update_fields(self)
         if self.mechanism == "informers":
             self.place_informers()
         if populate:
@@ -109,16 +113,32 @@ class EvacuationModel:
                 raise ValueError(f"В block_exit указан несуществующий выход {event['exit']!r}")
         return events
 
-    def apply_events(self):
-        """Закрыть выходы, время которых пришло (at_step <= текущего шага).
+    def _parse_cell_events(self, value, name):
+        """Привести fire или smoke_sources из конфига к списку {cell, at_step}, проверить клетки."""
+        if not value:
+            return []
+        events = value if isinstance(value, list) else [value]
+        for event in events:
+            self._floor_cell(event["cell"], f"{name} из конфига")
+        return list(events)
 
-        Каждое событие срабатывает один раз. Иначе выход, открытый кнопкой на веб-странице,
-        на следующем шаге снова закрылся бы событием из конфига.
+    def apply_events(self):
+        """Выполнить события, время которых пришло (at_step <= текущего шага).
+
+        События: закрыть выход (block_exit), поджечь клетку (fire), включить источник дыма
+        (smoke_sources). Каждое событие срабатывает один раз. Иначе выход, открытый кнопкой
+        на веб-странице, на следующем шаге снова закрылся бы событием из конфига.
         """
         due = [e for e in self.pending_events if e.get("at_step", 0) <= self.step_count]
         for event in due:
             self.blocked.add(event["exit"])
             self.pending_events.remove(event)
+        for event in [e for e in self.fire_events if e.get("at_step", 0) <= self.step_count]:
+            self.add_fire(event["cell"])
+            self.fire_events.remove(event)
+        for event in [e for e in self.smoke_events if e.get("at_step", 0) <= self.step_count]:
+            self.add_smoke(event["cell"])
+            self.smoke_events.remove(event)
 
     def populate(self):
         """Расставить n_agents людей и разыграть их свойства.
@@ -136,7 +156,7 @@ class EvacuationModel:
         n = cfg["n_agents"]
         floor = [
             (int(r), int(c)) for r, c in zip(*np.nonzero(self.grid == 0))
-            if (int(r), int(c)) not in self.exit_of_cell
+            if (int(r), int(c)) not in self.exit_of_cell and not self.fire[r, c]
         ]
         if n > len(floor):
             raise ValueError(f"Агентов ({n}) больше, чем свободных клеток пола ({len(floor)})")
@@ -427,9 +447,10 @@ class EvacuationModel:
     # шаг симуляции
 
     def step(self):
-        """Один шаг: decide, choose_cell, конфликты, движение, следы, выход."""
+        """Один шаг: decide, choose_cell, конфликты, движение, следы, пожар, выход."""
         self.step_count += 1
         self.apply_events()
+        fire.update_fields(self)   # огонь мог появиться от события или клика на странице
         self._rebuild_occupied()
 
         # паника на начало шага: заразная паника считается по ней, а не по уже обновлённой
@@ -440,8 +461,10 @@ class EvacuationModel:
             agent.decide()
 
         # информаторы рассылают сообщения до того, как люди выбирают клетку
+        # информатор в горящей клетке замолкает
         for informer in self.informers:
-            informer.step()
+            if not self.fire[informer.pos]:
+                informer.step()
 
         # все выбирают клетку одновременно, по состоянию на начало шага
         wishes = {}
@@ -455,6 +478,13 @@ class EvacuationModel:
         vacated = self._resolve_conflicts(wishes)
         self.trails = update_trails(self.trails, vacated, self.grid,
                                     self.config["trail_alpha"], self.config["trail_delta"])
+
+        # пожар: огонь растёт, поля пересчитываются, дым растекается, люди страдают
+        fire.spread_fire(self)
+        fire.update_fields(self)
+        fire.update_smoke(self)
+        fire.hurt_people(self)
+
         self._remove_evacuated()
 
     @staticmethod
@@ -492,6 +522,8 @@ class EvacuationModel:
                 agent.exit_used = exit_id
                 self.agents.remove(agent)
                 del self.occupied[agent.pos]
+                if agent.group_id is not None:
+                    self.groups[agent.group_id].remove(agent)
                 self.evacuated.append(agent)
 
     def is_finished(self):
