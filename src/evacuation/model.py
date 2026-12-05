@@ -54,9 +54,20 @@ class EvacuationModel:
         self.agents = []          # кто ещё в здании (люди и проводники)
         self.informers = []       # информаторы стоят на месте и не эвакуируются
         self.evacuated = []       # кто вышел, с exit_time и exit_used
+        self.victims = []         # пострадавшие, с victim_step и victim_reason
         self.occupied = {}        # клетка -> агент
+        self.groups = {}          # id группы -> список агентов
         self.step_count = 0
-        self.messages_sent = 0
+        self.messages_sent = 0    # обращения информаторов к людям
+        self.rumors_sent = 0      # пересказы слухов людьми
+        self.lies_sent = 0        # пересказы, не совпавшие с реальным состоянием выхода
+        self.next_agent_id = 0
+
+        # пожар и дым: сами огонь и дым считает fire.py
+        self.fire = np.zeros(self.grid.shape, dtype=bool)
+        self.smoke = np.zeros(self.grid.shape)
+        self.smoke_sources = set()   # клетки, где дым идёт без огня
+        self.fire_changed = False    # огонь изменился, статические поля надо пересчитать
 
         main_exit = config.get("main_exit")
         if main_exit is not None and main_exit not in self.exits:
@@ -68,6 +79,7 @@ class EvacuationModel:
             raise ValueError(f"Неизвестный механизм {self.mechanism!r}, есть: {known}")
 
         self.block_events = self._parse_block_events(config.get("block_exit"))
+        self.pending_events = list(self.block_events)   # ещё не наступившие события
         self.apply_events()
         if self.mechanism == "informers":
             self.place_informers()
@@ -89,10 +101,15 @@ class EvacuationModel:
         return events
 
     def apply_events(self):
-        """Закрыть выходы, время которых пришло (at_step <= текущего шага)."""
-        for event in self.block_events:
-            if event.get("at_step", 0) <= self.step_count:
-                self.blocked.add(event["exit"])
+        """Закрыть выходы, время которых пришло (at_step <= текущего шага).
+
+        Каждое событие срабатывает один раз. Иначе выход, открытый кнопкой на веб-странице,
+        на следующем шаге снова закрылся бы событием из конфига.
+        """
+        due = [e for e in self.pending_events if e.get("at_step", 0) <= self.step_count]
+        for event in due:
+            self.blocked.add(event["exit"])
+            self.pending_events.remove(event)
 
     def populate(self):
         """Расставить n_agents агентов по случайным свободным клеткам пола.
@@ -135,10 +152,16 @@ class EvacuationModel:
         if not positions:
             raise ValueError("Для механизма informers нужен непустой список informer_positions")
         for raw in positions:
-            pos = (int(raw[0]), int(raw[1]))
-            if not self.in_bounds(pos) or self.grid[pos] == 1 or pos in self.exit_of_cell:
-                raise ValueError(f"Информатор в клетке {pos}: это не пол внутри карты")
+            pos = self._informer_cell(raw)
             self.informers.append(Informer(self, pos, self.config["message_radius"]))
+
+    def _informer_cell(self, raw):
+        """Проверить клетку для информатора: пол внутри карты, не выход и не огонь."""
+        pos = (int(raw[0]), int(raw[1]))
+        if (not self.in_bounds(pos) or self.grid[pos] == 1 or pos in self.exit_of_cell
+                or self.fire[pos]):
+            raise ValueError(f"Информатор в клетке {pos}: это не пол внутри карты")
+        return pos
 
     def make_guides(self):
         """Сделать проводниками долю share_guides людей (не меньше одного).
@@ -151,13 +174,16 @@ class EvacuationModel:
             old = self.agents[i]
             guide = Guide(self, old.pos, exit_ids, speed=old.speed, k_s=old.base_k_s,
                           k_d=old.base_k_d, vision=old.vision)
+            guide.id = old.id   # проводник занимает место человека и его номер
             self.agents[i] = guide
             self.occupied[guide.pos] = guide
 
     def add_agent(self, agent):
-        """Добавить агента в модель и занять его клетку."""
+        """Добавить агента в модель, занять его клетку и выдать ему номер agent.id."""
         if agent.pos in self.occupied:
             raise ValueError(f"Клетка {agent.pos} уже занята")
+        agent.id = self.next_agent_id
+        self.next_agent_id += 1
         self.agents.append(agent)
         self.occupied[agent.pos] = agent
 
@@ -181,12 +207,16 @@ class EvacuationModel:
         return 0 <= r < self.grid.shape[0] and 0 <= c < self.grid.shape[1]
 
     def is_free(self, cell):
-        """True, если клетка не стена, не заблокированный выход и не занята."""
-        if not self.in_bounds(cell) or self.grid[cell] == 1:
+        """True, если клетка не стена, не заблокированный выход, не горит и не занята."""
+        if not self.in_bounds(cell) or self.grid[cell] == 1 or self.fire[cell]:
             return False
         if self.exit_of_cell.get(cell) in self.blocked:
             return False
         return cell not in self.occupied
+
+    def smoke_at(self, cell):
+        """Сколько дыма в клетке, от 0 до 1."""
+        return float(self.smoke[cell])
 
     def neighbors(self, cell):
         """8 соседних клеток (соседство Мура) в пределах карты."""
@@ -261,6 +291,49 @@ class EvacuationModel:
         self.messages_sent += 1
         return recipients
 
+    # управление во время прогона (кнопки и клики веб-страницы)
+
+    def block_exit(self, exit_id):
+        """Закрыть выход прямо сейчас."""
+        self._check_exit(exit_id)
+        self.blocked.add(exit_id)
+
+    def open_exit(self, exit_id):
+        """Открыть выход обратно. Выход, у которого горят все клетки, открыть нельзя."""
+        self._check_exit(exit_id)
+        if all(self.fire[cell] for cell in self.exits[exit_id]):
+            raise ValueError(f"Выход {exit_id} горит, открыть его нельзя")
+        self.blocked.discard(exit_id)
+
+    def add_fire(self, cell):
+        """Поджечь клетку пола. Что огонь делает дальше, считает fire.py."""
+        cell = self._floor_cell(cell, "огонь")
+        if not self.fire[cell]:
+            self.fire[cell] = True
+            self.fire_changed = True
+
+    def add_smoke(self, cell):
+        """Поставить в клетке пола источник дыма без огня."""
+        self.smoke_sources.add(self._floor_cell(cell, "источник дыма"))
+
+    def move_informer(self, i, cell):
+        """Перенести информатора номер i в другую клетку (пол, не выход, не огонь)."""
+        if not 0 <= i < len(self.informers):
+            raise ValueError(f"Нет информатора номер {i}, всего их {len(self.informers)}")
+        self.informers[i].pos = self._informer_cell(cell)
+
+    def _check_exit(self, exit_id):
+        """Ошибка, если такого выхода на карте нет."""
+        if exit_id not in self.exits:
+            raise ValueError(f"Нет выхода {exit_id!r}, есть: {', '.join(sorted(self.exits))}")
+
+    def _floor_cell(self, cell, what):
+        """Привести клетку к кортежу и проверить, что это пол внутри карты."""
+        cell = (int(cell[0]), int(cell[1]))
+        if not self.in_bounds(cell) or self.grid[cell] == 1:
+            raise ValueError(f"Нельзя поставить {what} в клетку {cell}: это не пол внутри карты")
+        return cell
+
     # шаг симуляции
 
     def step(self):
@@ -268,6 +341,10 @@ class EvacuationModel:
         self.step_count += 1
         self.apply_events()
         self._rebuild_occupied()
+
+        # паника на начало шага: заразная паника считается по ней, а не по уже обновлённой
+        for agent in self.agents:
+            agent.prev_panic = agent.panic
 
         for agent in list(self.agents):
             agent.decide()
@@ -279,7 +356,7 @@ class EvacuationModel:
         # все выбирают клетку одновременно, по состоянию на начало шага
         wishes = {}
         for agent in self.agents:
-            if self.rng.random() >= agent.speed:
+            if self.rng.random() >= self._speed(agent):
                 continue  # медленный агент пропускает такт
             cell = agent.choose_cell()
             if cell != agent.pos:
@@ -289,6 +366,15 @@ class EvacuationModel:
         self.trails = update_trails(self.trails, vacated, self.grid,
                                     self.config["trail_alpha"], self.config["trail_delta"])
         self._remove_evacuated()
+
+    @staticmethod
+    def _speed(agent):
+        """Текущая скорость агента: effective_speed() с учётом дыма и группы, если он есть.
+
+        Пока агенты не умеют effective_speed(), берём обычную speed.
+        """
+        effective = getattr(agent, "effective_speed", None)
+        return effective() if effective is not None else agent.speed
 
     def _resolve_conflicts(self, wishes):
         """Передвинуть агентов; при споре за клетку с вероятностью mu не идёт никто.
