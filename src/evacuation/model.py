@@ -64,7 +64,7 @@ class EvacuationModel:
         self.agents = []          # кто ещё в здании (люди и проводники)
         self.informers = []       # информаторы стоят на месте и не эвакуируются
         self.evacuated = []       # кто вышел, с exit_time и exit_used
-        self.victims = []         # пострадавшие, с victim_step и victim_reason
+        self.victims = []         # жертвы, с victim_step и victim_reason
         self.occupied = {}        # клетка -> агент
         self.groups = {}          # id группы -> список агентов
         self.step_count = 0
@@ -88,8 +88,8 @@ class EvacuationModel:
             known = ", ".join(MECHANISMS)
             raise ValueError(f"Неизвестный механизм {self.mechanism!r}, есть: {known}")
 
-        self.block_events = self._parse_block_events(config.get("block_exit"))
-        self.pending_events = list(self.block_events)   # ещё не наступившие события
+        # ещё не наступившие события из конфига
+        self.pending_events = self._parse_block_events(config.get("block_exit"))
         self.fire_events = self._parse_cell_events(config.get("fire"), "fire")
         self.smoke_events = self._parse_cell_events(config.get("smoke_sources"), "smoke_sources")
         self.apply_events()
@@ -111,7 +111,7 @@ class EvacuationModel:
         for event in events:
             if event["exit"] not in self.exits:
                 raise ValueError(f"В block_exit указан несуществующий выход {event['exit']!r}")
-        return events
+        return list(events)
 
     def _parse_cell_events(self, value, name):
         """Привести fire или smoke_sources из конфига к списку {cell, at_step}, проверить клетки."""
@@ -247,7 +247,7 @@ class EvacuationModel:
         """Поставить информаторов в клетки из informer_positions.
 
         Информатор не занимает клетку (люди могут проходить через неё), но стоять он должен
-        на полу, не в стене и не в выходе.
+        на полу, не в стене, не в выходе и не в огне.
         """
         positions = self.config.get("informer_positions") or []
         if not positions:
@@ -259,15 +259,19 @@ class EvacuationModel:
     def _informer_cell(self, raw):
         """Проверить клетку для информатора: пол внутри карты, не выход и не огонь."""
         pos = (int(raw[0]), int(raw[1]))
-        if (not self.in_bounds(pos) or self.grid[pos] == 1 or pos in self.exit_of_cell
-                or self.fire[pos]):
+        if not self.in_bounds(pos) or self.grid[pos] == 1:
             raise ValueError(f"Информатор в клетке {pos}: это не пол внутри карты")
+        if pos in self.exit_of_cell:
+            raise ValueError(f"Информатор в клетке {pos}: это клетка выхода")
+        if self.fire[pos]:
+            raise ValueError(f"Информатор в клетке {pos}: клетка горит")
         return pos
 
     def make_guides(self):
         """Сделать проводниками долю share_guides людей (не меньше одного).
 
         Проводник знает все выходы, остальные параметры берёт от человека, которого заменяет.
+        Проводник выходит сразу, и если он попал в группу, вся группа выходит вместе с ним.
         """
         n = max(1, round(self.config["share_guides"] * len(self.agents)))
         exit_ids = sorted(self.exits)
@@ -276,11 +280,15 @@ class EvacuationModel:
             guide = Guide(self, old.pos, exit_ids, speed=old.speed, k_s=old.base_k_s,
                           k_d=old.base_k_d, vision=old.vision)
             guide.id = old.id   # проводник занимает место человека и его номер
+            for name, value in AGENT_DEFAULTS.items():
+                setattr(guide, name, value)   # не паникёр и не скептик, доза дыма 0
             guide.start_step = 0   # проводник обучен и выходит сразу
             guide.group_id = old.group_id
             if old.group_id is not None:
                 group = self.groups[old.group_id]
                 group[group.index(old)] = guide
+                for member in group:
+                    member.start_step = 0   # группа трогается вместе с проводником
             self.agents[i] = guide
             self.occupied[guide.pos] = guide
 
@@ -304,7 +312,7 @@ class EvacuationModel:
     # интерфейс для агентов
 
     def distance_to_exit(self, cell, exit_id):
-        """Значение статического поля выхода exit_id в клетке."""
+        """Значение статического поля выхода exit_id в клетке; inf, если до выхода не дойти."""
         return float(self.static_fields[exit_id][cell])
 
     def trail(self, cell):
@@ -479,7 +487,7 @@ class EvacuationModel:
         self.trails = update_trails(self.trails, vacated, self.grid,
                                     self.config["trail_alpha"], self.config["trail_delta"])
 
-        # пожар: огонь растёт, поля пересчитываются, дым растекается, люди страдают
+        # пожар: огонь растёт, поля пересчитываются, дым растекается, люди становятся жертвами
         fire.spread_fire(self)
         fire.update_fields(self)
         fire.update_smoke(self)
@@ -527,5 +535,5 @@ class EvacuationModel:
                 self.evacuated.append(agent)
 
     def is_finished(self):
-        """True, если все эвакуировались или достигнут max_steps."""
+        """True, если в здании никого не осталось (вышли или стали жертвами) или достигнут max_steps."""
         return not self.agents or self.step_count >= self.config["max_steps"]

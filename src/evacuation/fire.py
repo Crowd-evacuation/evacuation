@@ -6,7 +6,7 @@
     update_fields(model)   пересчитать поля до выходов, если огонь изменился;
     spread_fire(model)     огонь перекидывается на соседние клетки пола;
     update_smoke(model)    дым появляется в огне и источниках, растекается и рассеивается;
-    hurt_people(model)     доза дыма, пострадавшие от огня и дыма.
+    hurt_people(model)     доза дыма, жертвы огня и дыма.
 
 Все параметры в configs/base.yaml (раздел «пожар и дым»).
 """
@@ -36,16 +36,16 @@ def update_fields(model):
 
     Горящие клетки считаются стенами, поле строится только от негорящих клеток выхода.
     Выход закрывается, когда горят все его клетки; частично горящий выход просто сужается.
+    У сгоревшего выхода поле строится от его горящих клеток, как у выхода, закрытого через
+    block_exit: кто не знает о пожаре, идёт к нему, пока не увидит, что выход закрыт.
     """
     if not model.fire_changed:
         return
     walls = np.where(model.fire, 1, model.grid)
     for exit_id, cells in model.exits.items():
         alive = [cell for cell in cells if not model.fire[cell]]
-        if alive:
-            model.static_fields[exit_id] = static_field(walls, alive)
-        else:
-            model.static_fields[exit_id] = np.full(model.grid.shape, np.inf)
+        model.static_fields[exit_id] = static_field(walls, alive or cells)
+        if not alive:
             model.blocked.add(exit_id)
     model.fire_changed = False
 
@@ -96,10 +96,10 @@ def update_smoke(model):
 
 
 def hurt_people(model):
-    """Набрать дозу дыма и убрать пострадавших в model.victims.
+    """Набрать дозу дыма и убрать жертв в model.victims.
 
-    Пострадавший — тот, чья клетка горит, или чья доза дыма (сумма дыма в его клетке по
-    шагам) больше smoke_dose_limit. Пострадавшие не считаются вышедшими.
+    Жертвой становится тот, чья клетка горит, или чья доза дыма (сумма дыма в его клетке по
+    шагам) больше smoke_dose_limit. Жертвы не считаются вышедшими.
     """
     limit = model.config["smoke_dose_limit"]
     has_smoke = model.smoke.any()
@@ -114,7 +114,7 @@ def hurt_people(model):
 
 
 def remove_victim(model, agent, reason):
-    """Убрать агента из здания в пострадавшие и из его группы."""
+    """Убрать агента из здания в жертвы и из его группы."""
     agent.victim_step = model.step_count
     agent.victim_reason = reason
     model.agents.remove(agent)

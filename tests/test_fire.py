@@ -146,3 +146,40 @@ def test_evacuated_and_victims_leave_their_group():
     victim = members[0]
     fire.remove_victim(model, victim, "fire")
     assert victim not in model.groups[gid]
+
+
+def test_guides_breathe_smoke_too():
+    # у проводника тоже есть доза дыма, иначе прогон с дымом и проводниками падал
+    config = make_config(n_agents=30, mechanism="guides", share_guides=0.3,
+                         smoke_sources=[{"cell": [5, 5], "at_step": 0}])
+    model = EvacuationModel(config)
+    for _ in range(30):
+        model.step()
+    guides = [a for a in model.agents + model.evacuated + model.victims if a.is_guide]
+    assert guides and all(not g.is_panicker and not g.is_skeptic for g in guides)
+
+
+def test_summary_shows_victims():
+    from evacuation.run import summary
+
+    model = EvacuationModel(make_config(fire_spread_prob=0.0), populate=False)
+    agent = person(model, (5, 5))
+    agent.speed = 0.0
+    model.add_fire((5, 5))
+    model.step()
+    assert "Пострадало: 1" in summary(model)
+
+
+def test_burned_exit_keeps_field_until_people_see_it():
+    # человек знает только выход A и не видит его; A сгорел целиком
+    model = EvacuationModel(make_config(fire_spread_prob=0.0), populate=False)
+    cfg = model.config
+    agent = Evacuee(model, (5, 2), {"A"}, speed=1.0, k_s=cfg["k_s"], k_d=cfg["k_d"], vision=3)
+    model.add_agent(agent)
+    for cell in model.exits["A"]:
+        model.add_fire(cell)
+    model.step()
+    assert "A" in model.blocked
+    assert model.distance_to_exit((5, 2), "A") < np.inf   # идёт к A, как к закрытому выходу
+    for _ in range(5):
+        model.step()
