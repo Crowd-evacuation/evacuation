@@ -16,7 +16,7 @@ from evacuation.floorplan import load_map, validate_map
 from evacuation.guide import Guide
 from evacuation.informer import Informer
 
-MECHANISMS = ("baseline", "informers", "guides", "dispatcher")
+MECHANISMS = ("baseline", "informers", "guides")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -66,8 +66,6 @@ class EvacuationModel:
         if self.mechanism not in MECHANISMS:
             known = ", ".join(MECHANISMS)
             raise ValueError(f"Неизвестный механизм {self.mechanism!r}, есть: {known}")
-        if self.mechanism == "dispatcher":
-            raise NotImplementedError("Механизм dispatcher пока не реализован")
 
         self.block_events = self._parse_block_events(config.get("block_exit"))
         self.apply_events()

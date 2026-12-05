@@ -17,7 +17,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Симуляция эвакуации")
     parser.add_argument("--config", default="configs/base.yaml", help="Путь к конфигу")
     parser.add_argument("--n-agents", type=int, help="Число агентов")
-    parser.add_argument("--mechanism", help="baseline | informers | guides | dispatcher")
+    parser.add_argument("--mechanism", help="baseline | informers | guides")
     parser.add_argument("--seed", type=int, help="Начальное значение генератора")
     parser.add_argument("--no-viz", action="store_true", help="Без визуализации")
     return parser.parse_args(argv)
