@@ -90,18 +90,29 @@ def load_png_map(path):
 
 
 def validate_map(grid, exits):
-    """Проверить карту: есть хотя бы один выход, все клетки пола достижимы.
+    """Проверить карту: есть выход, к каждому выходу можно подойти, все клетки пола достижимы.
 
     Raises:
-        ValueError: если выходов нет или есть клетки пола, от которых нельзя дойти
-            ни до одного выхода.
+        ValueError: если выходов нет, если какой-то выход отрезан стенами (к нему не подойти
+            ни с одной клетки пола, кроме его собственных) или если есть клетки пола,
+            от которых нельзя дойти ни до одного выхода.
     """
     if not exits:
         raise ValueError("На карте нет ни одного выхода")
 
     nearest = np.full(grid.shape, np.inf)
-    for cells in exits.values():
-        nearest = np.minimum(nearest, static_field(grid, cells))
+    for exit_id, cells in exits.items():
+        field = static_field(grid, cells)
+        # выход нужен хоть кому-то: до него должна дотягиваться хотя бы одна чужая клетка пола
+        reachable = (grid == FLOOR) & np.isfinite(field)
+        for r, c in cells:
+            reachable[r, c] = False
+        if not reachable.any():
+            raise ValueError(
+                f"Выход {exit_id} отрезан стенами: к нему нельзя подойти ни с одной клетки пола. "
+                "Проверьте, нарисован ли проход к выходу"
+            )
+        nearest = np.minimum(nearest, field)
 
     unreachable = (grid == FLOOR) & np.isinf(nearest)
     if unreachable.any():
