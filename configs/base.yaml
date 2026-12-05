@@ -2,7 +2,7 @@
 map: maps/test_room.txt
 seed: 42
 n_agents: 100
-mechanism: baseline        # baseline | informers | guides | dispatcher
+mechanism: baseline        # baseline | informers | guides
 
 # доли и число координаторов
 share_guides: 0.05
