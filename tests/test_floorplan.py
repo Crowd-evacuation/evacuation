@@ -58,6 +58,13 @@ def test_validate_map_finds_closed_room(tmp_path):
         validate_map(*load_text_map(path))
 
 
+def test_validate_map_finds_walled_off_exit(tmp_path):
+    # выход B замурован: вокруг него только стены, пол и выход A в другой части карты
+    path = write_map(tmp_path, "#######\n#...A##\n#####B#\n#######\n")
+    with pytest.raises(ValueError, match="Выход B отрезан стенами"):
+        validate_map(*load_text_map(path))
+
+
 def test_validate_map_without_exits(tmp_path):
     path = write_map(tmp_path, "###\n#.#\n###\n")
     with pytest.raises(ValueError, match="нет ни одного выхода"):
