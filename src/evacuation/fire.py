@@ -3,7 +3,7 @@
 Огонь хранится в model.fire (bool-массив), дым в model.smoke (числа от 0 до 1).
 Модель вызывает функции этого файла на каждом шаге:
 
-    update_fields(model)   пересчитать поля до выходов, если огонь изменился;
+    update_fields(model)   пересчитать поля до выходов и до огня, если огонь изменился;
     spread_fire(model)     огонь перекидывается на соседние клетки пола;
     update_smoke(model)    дым появляется в огне и источниках, растекается и рассеивается;
     hurt_people(model)     доза дыма, жертвы огня и дыма.
@@ -34,6 +34,7 @@ def shifted(array, dr, dc, fill=0):
 def update_fields(model):
     """Если огонь изменился, пересчитать статические поля и закрыть сгоревшие выходы.
 
+    Заодно пересчитывается model.fire_distance (расстояние по полу до ближайшего огня).
     Горящие клетки считаются стенами, поле строится только от негорящих клеток выхода.
     Выход закрывается, когда горят все его клетки; частично горящий выход просто сужается.
     У сгоревшего выхода поле строится от его горящих клеток, как у выхода, закрытого через
@@ -47,6 +48,9 @@ def update_fields(model):
         model.static_fields[exit_id] = static_field(walls, alive or cells)
         if not alive:
             model.blocked.add(exit_id)
+    burning = [(int(r), int(c)) for r, c in np.argwhere(model.fire)]
+    model.fire_distance = (static_field(model.grid, burning) if burning
+                           else np.full(model.grid.shape, np.inf))
     model.fire_changed = False
 
 
@@ -99,11 +103,12 @@ def hurt_people(model):
     """Набрать дозу дыма и убрать жертв в model.victims.
 
     Жертвой становится тот, чья клетка горит, или чья доза дыма (сумма дыма в его клетке по
-    шагам) больше smoke_dose_limit. Жертвы не считаются вышедшими.
+    шагам) больше smoke_dose_limit. Жертвы не считаются вышедшими. Так же становятся
+    жертвами информаторы на постах.
     """
     limit = model.config["smoke_dose_limit"]
     has_smoke = model.smoke.any()
-    for agent in list(model.agents):
+    for agent in list(model.agents) + list(model.informers):
         if model.fire[agent.pos]:
             remove_victim(model, agent, "fire")
             continue
@@ -114,12 +119,15 @@ def hurt_people(model):
 
 
 def remove_victim(model, agent, reason):
-    """Убрать агента из здания в жертвы и из его группы."""
+    """Убрать агента (или информатора с поста) из здания в жертвы и из его группы."""
     agent.victim_step = model.step_count
     agent.victim_reason = reason
-    model.agents.remove(agent)
-    if model.occupied.get(agent.pos) is agent:
-        del model.occupied[agent.pos]
-    if agent.group_id is not None:
-        model.groups[agent.group_id].remove(agent)
+    if agent in model.informers:
+        model.informers.remove(agent)
+    else:
+        model.agents.remove(agent)
+        if model.occupied.get(agent.pos) is agent:
+            del model.occupied[agent.pos]
+        if agent.group_id is not None:
+            model.groups[agent.group_id].remove(agent)
     model.victims.append(agent)

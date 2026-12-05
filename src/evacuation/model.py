@@ -16,6 +16,7 @@ from evacuation.fields import static_field, update_trails
 from evacuation.floorplan import load_map, validate_map
 from evacuation.guide import Guide
 from evacuation.informer import Informer
+from evacuation.messages import BLOCKED, CROWDED
 
 MECHANISMS = ("baseline", "informers", "guides")
 
@@ -26,6 +27,7 @@ AGENT_DEFAULTS = {
     "is_skeptic": False,
     "group_id": None,
     "smoke_dose": 0.0,
+    "is_informer": False,   # True у проводника, который раньше был информатором
 }
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -62,7 +64,7 @@ class EvacuationModel:
         self.blocked = set()
 
         self.agents = []          # кто ещё в здании (люди и проводники)
-        self.informers = []       # информаторы стоят на месте и не эвакуируются
+        self.informers = []       # информаторы на постах; уходя, становятся проводниками
         self.evacuated = []       # кто вышел, с exit_time и exit_used
         self.victims = []         # жертвы, с victim_step и victim_reason
         self.occupied = {}        # клетка -> агент
@@ -78,6 +80,7 @@ class EvacuationModel:
         self.smoke = np.zeros(self.grid.shape)
         self.smoke_sources = set()   # клетки, где дым идёт без огня
         self.fire_changed = False    # огонь изменился, статические поля надо пересчитать
+        self.fire_distance = np.full(self.grid.shape, np.inf)   # расстояние до огня по полу
 
         main_exit = config.get("main_exit")
         if main_exit is not None and main_exit not in self.exits:
@@ -254,7 +257,10 @@ class EvacuationModel:
             raise ValueError("Для механизма informers нужен непустой список informer_positions")
         for raw in positions:
             pos = self._informer_cell(raw)
-            self.informers.append(Informer(self, pos, self.config["message_radius"]))
+            informer = Informer(self, pos, self.config["message_radius"])
+            informer.is_informer = True
+            informer.smoke_dose = 0.0   # дым на посту копится так же, как у людей
+            self.informers.append(informer)
 
     def _informer_cell(self, raw):
         """Проверить клетку для информатора: пол внутри карты, не выход и не огонь."""
@@ -291,6 +297,40 @@ class EvacuationModel:
                     member.start_step = 0   # группа трогается вместе с проводником
             self.agents[i] = guide
             self.occupied[guide.pos] = guide
+
+    def evacuate_informer(self, informer):
+        """Информатор уходит с поста и становится проводником.
+
+        Проводник встаёт в клетку информатора, а если она занята, в ближайшую свободную. Он
+        знает все выходы, а закрытые и переполненные выходы берёт из знаний информатора.
+        Скорость speed_max (информатор обучен), доза дыма переходит от информатора.
+
+        Returns:
+            нового проводника или None, если рядом нет ни одной свободной клетки (тогда
+            информатор остаётся на посту и может попробовать уйти на следующем шаге).
+        """
+        cfg = self.config
+        cell = informer.pos
+        if not self.is_free(cell):
+            near = self._free_cells_near(cell, 1)
+            if not near:
+                return None
+            cell = near[0]
+        guide = Guide(self, cell, sorted(self.exits), speed=cfg["speed_max"], k_s=cfg["k_s"],
+                      k_d=cfg["k_d"], vision=cfg["vision"])
+        self.add_agent(guide)
+        guide.is_informer = True
+        guide.informer_id = informer.id
+        guide.smoke_dose = informer.smoke_dose
+        guide.prev_panic = 0.0
+        for exit_id, status in informer.knowledge.items():
+            if status == BLOCKED:
+                guide.known_blocked.add(exit_id)
+            elif status == CROWDED:
+                guide.known_crowded.add(exit_id)
+        guide.decide()   # цель нужна уже на этом шаге
+        self.informers.remove(informer)
+        return guide
 
     def add_agent(self, agent):
         """Добавить агента в модель, занять его клетку и выдать ему номер agent.id."""
@@ -332,18 +372,34 @@ class EvacuationModel:
             return False
         return cell not in self.occupied
 
+    def distance_to_fire(self, cell):
+        """Расстояние по полу от клетки до ближайшей горящей клетки; inf, если огня нет."""
+        return float(self.fire_distance[cell])
+
     def smoke_at(self, cell):
         """Сколько дыма в клетке, от 0 до 1."""
         return float(self.smoke[cell])
 
     def neighbors(self, cell):
-        """8 соседних клеток (соседство Мура) в пределах карты."""
+        """Соседние клетки (соседство Мура) в пределах карты.
+
+        Из клетки пола диагональная клетка пола не отдаётся, если хотя бы одна из двух клеток
+        по бокам от этого шага стена: срезать угол стены нельзя, как и в статическом поле.
+        Иначе люди проходили бы сквозь стену, нарисованную наискосок. Клетки стен остаются
+        в списке, так что стены вокруг клетки можно посчитать.
+        """
         r, c = cell
+        from_floor = self.in_bounds(cell) and self.grid[cell] == 0
         result = []
         for dr in (-1, 0, 1):
             for dc in (-1, 0, 1):
-                if (dr, dc) != (0, 0) and self.in_bounds((r + dr, c + dc)):
-                    result.append((r + dr, c + dc))
+                nb = (r + dr, c + dc)
+                if (dr, dc) == (0, 0) or not self.in_bounds(nb):
+                    continue
+                if (dr and dc and from_floor and self.grid[nb] == 0
+                        and (self.grid[r, c + dc] == 1 or self.grid[r + dr, c] == 1)):
+                    continue
+                result.append(nb)
         return result
 
     def agents_in_radius(self, cell, radius):
@@ -434,11 +490,18 @@ class EvacuationModel:
         """Поставить в клетке пола источник дыма без огня."""
         self.smoke_sources.add(self._floor_cell(cell, "источник дыма"))
 
-    def move_informer(self, i, cell):
-        """Перенести информатора номер i в другую клетку (пол, не выход, не огонь)."""
-        if not 0 <= i < len(self.informers):
-            raise ValueError(f"Нет информатора номер {i}, всего их {len(self.informers)}")
-        self.informers[i].pos = self._informer_cell(cell)
+    def move_informer(self, informer_id, cell):
+        """Перенести информатора с номером informer_id в другую клетку (пол, не выход, не огонь).
+
+        Ищем по informer.id, а не по месту в списке: информаторы уходят с постов, и места
+        в списке сдвигаются.
+        """
+        for informer in self.informers:
+            if informer.id == informer_id:
+                informer.pos = self._informer_cell(cell)
+                return
+        ids = ", ".join(str(x.id) for x in self.informers) or "никого"
+        raise ValueError(f"Нет информатора номер {informer_id} на посту, на постах: {ids}")
 
     def _check_exit(self, exit_id):
         """Ошибка, если такого выхода на карте нет."""
@@ -469,8 +532,8 @@ class EvacuationModel:
             agent.decide()
 
         # информаторы рассылают сообщения до того, как люди выбирают клетку
-        # информатор в горящей клетке замолкает
-        for informer in self.informers:
+        # информатор в горящей клетке замолкает; обходим копию, информатор может уйти с поста
+        for informer in list(self.informers):
             if not self.fire[informer.pos]:
                 informer.step()
 
@@ -535,5 +598,14 @@ class EvacuationModel:
                 self.evacuated.append(agent)
 
     def is_finished(self):
-        """True, если в здании никого не осталось (вышли или стали жертвами) или достигнут max_steps."""
-        return not self.agents or self.step_count >= self.config["max_steps"]
+        """True, если в здании никого не осталось или достигнут max_steps.
+
+        Никого — это ни людей и проводников (вышли или стали жертвами), ни информаторов на
+        постах, которые умеют уходить (can_leave = True). Информаторов без can_leave не ждём,
+        иначе прогон шёл бы до max_steps, пока уход информаторов не написан.
+        """
+        if self.step_count >= self.config["max_steps"]:
+            return True
+        if self.agents:
+            return False
+        return not any(getattr(i, "can_leave", False) for i in self.informers)

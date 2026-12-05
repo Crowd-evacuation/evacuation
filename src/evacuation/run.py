@@ -43,17 +43,24 @@ def run_headless(model):
 def summary(model):
     """Короткий итог прогона в виде текста."""
     seconds = model.step_count * model.config["step_seconds"]
-    by_exit = Counter(a.exit_used for a in model.evacuated)
+    # люди отдельно от бывших информаторов
+    evacuated = [a for a in model.evacuated if not a.is_informer]
+    victims = [a for a in model.victims if not a.is_informer]
+    remaining = [a for a in model.agents if not a.is_informer]
+    by_exit = Counter(a.exit_used for a in evacuated)
     lines = [
         f"Шагов: {model.step_count} ({seconds:.1f} с)",
-        f"Вышло: {len(model.evacuated)}, осталось: {len(model.agents)}",
+        f"Вышло: {len(evacuated)}, осталось: {len(remaining)}",
     ]
     for exit_id in sorted(model.exits):
         lines.append(f"Через выход {exit_id}: {by_exit.get(exit_id, 0)}")
-    if model.victims:
-        lines.append(f"Пострадало: {len(model.victims)}")
+    if victims:
+        lines.append(f"Пострадало: {len(victims)}")
     if model.mechanism == "informers":
         lines.append(f"Сообщений отправлено: {model.messages_sent}")
+        out = sum(a.is_informer for a in model.evacuated)
+        hurt = sum(a.is_informer for a in model.victims)
+        lines.append(f"Информаторов вышло: {out}, пострадало: {hurt}")
     return "\n".join(lines)
 
 
