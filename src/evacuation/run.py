@@ -9,7 +9,7 @@ import argparse
 from collections import Counter
 
 from evacuation.config import load_config
-from evacuation.model import EvacuationModel
+from evacuation.model import WITH_INFORMERS, EvacuationModel
 
 
 def parse_args(argv=None):
@@ -17,7 +17,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Симуляция эвакуации")
     parser.add_argument("--config", default="configs/base.yaml", help="Путь к конфигу")
     parser.add_argument("--n-agents", type=int, help="Число агентов")
-    parser.add_argument("--mechanism", help="baseline | informers | guides")
+    parser.add_argument("--mechanism", help="baseline | informers | guides | combined")
     parser.add_argument("--seed", type=int, help="Начальное значение генератора")
     parser.add_argument("--no-viz", action="store_true", help="Без визуализации")
     return parser.parse_args(argv)
@@ -56,7 +56,7 @@ def summary(model):
         lines.append(f"Через выход {exit_id}: {by_exit.get(exit_id, 0)}")
     if victims:
         lines.append(f"Пострадало: {len(victims)}")
-    if model.mechanism == "informers":
+    if model.mechanism in WITH_INFORMERS:
         lines.append(f"Сообщений отправлено: {model.messages_sent}")
         out = sum(a.is_informer for a in model.evacuated)
         hurt = sum(a.is_informer for a in model.victims)
