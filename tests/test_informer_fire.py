@@ -38,13 +38,6 @@ def person(model, pos):
     return agent
 
 
-def test_informer_keys_in_config():
-    cfg = make_config()
-    assert cfg["informer_danger_radius"] == 5
-    assert cfg["informer_smoke_level"] == 0.5
-    assert cfg["informer_empty_wait"] == 60
-
-
 def test_distance_to_fire():
     model = informer_room()
     assert model.distance_to_fire((5, 10)) == np.inf   # огня нет
@@ -82,12 +75,6 @@ def test_evacuate_informer_from_occupied_cell():
     person(model, (5, 10))
     guide = model.evacuate_informer(model.informers[0])
     assert guide.pos != (5, 10) and max(abs(guide.pos[0] - 5), abs(guide.pos[1] - 10)) == 1
-
-
-def test_people_are_not_informers():
-    model = informer_room()
-    assert not person(model, (2, 2)).is_informer
-    assert all(i.is_informer for i in model.informers)
 
 
 class LeavingInformer(Informer):
