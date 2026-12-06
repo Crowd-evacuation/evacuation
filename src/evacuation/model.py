@@ -18,7 +18,9 @@ from evacuation.guide import Guide
 from evacuation.informer import Informer
 from evacuation.messages import BLOCKED, CROWDED
 
-MECHANISMS = ("baseline", "informers", "guides")
+MECHANISMS = ("baseline", "informers", "guides", "combined")   # combined: информаторы и проводники
+WITH_INFORMERS = ("informers", "combined")
+WITH_GUIDES = ("guides", "combined")
 
 # свойства, которые model.add_agent ставит агенту, если их у него ещё нет
 AGENT_DEFAULTS = {
@@ -97,11 +99,11 @@ class EvacuationModel:
         self.smoke_events = self._parse_cell_events(config.get("smoke_sources"), "smoke_sources")
         self.apply_events()
         fire.update_fields(self)
-        if self.mechanism == "informers":
+        if self.mechanism in WITH_INFORMERS:
             self.place_informers()
         if populate:
             self.populate()
-            if self.mechanism == "guides":
+            if self.mechanism in WITH_GUIDES:
                 self.make_guides()
 
     # подготовка

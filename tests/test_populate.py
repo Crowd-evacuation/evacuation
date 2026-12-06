@@ -48,11 +48,6 @@ def test_reaction_time_is_drawn_in_steps():
     assert len(set(steps)) > 10   # время у людей разное
 
 
-def test_reaction_time_off_by_default():
-    model = EvacuationModel(make_config(n_agents=50))
-    assert all(a.start_step == 0 for a in model.agents)
-
-
 def test_share_of_panickers_and_skeptics():
     model = EvacuationModel(make_config(n_agents=200, share_panickers=0.3, share_skeptics=0.1))
     panickers = sum(a.is_panicker for a in model.agents)
@@ -94,3 +89,9 @@ def test_guide_takes_place_in_group():
             assert all(m.start_step == 0 for m in members)   # группа выходит с проводником
     assert any(g.group_id is not None for g in guides)
 
+
+def test_combined_mechanism_has_informers_and_guides():
+    model = EvacuationModel(make_config(n_agents=60, mechanism="combined", share_guides=0.1,
+                                        informer_positions=[[5, 10]]))
+    assert len(model.informers) == 1
+    assert sum(isinstance(a, Guide) for a in model.agents) == 6

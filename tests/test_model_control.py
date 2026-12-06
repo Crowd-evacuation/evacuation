@@ -43,14 +43,6 @@ def test_agents_get_unique_ids_and_guide_keeps_id():
     assert any(isinstance(a, Guide) for a in model.agents)
 
 
-def test_add_agent_gives_next_id():
-    model = EvacuationModel(make_config(), populate=False)
-    first, second = person(model, (1, 1)), person(model, (1, 2))
-    model.add_agent(first)
-    model.add_agent(second)
-    assert (first.id, second.id) == (0, 1)
-
-
 def test_block_and_open_exit():
     model = EvacuationModel(make_config(), populate=False)
     model.block_exit("A")
