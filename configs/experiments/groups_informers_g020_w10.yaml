@@ -1,0 +1,2 @@
+{extends: ../frkt.yaml, mechanism: informers, n_agents: 200, share_in_groups: 0.2,
+  group_max_wait: 10}

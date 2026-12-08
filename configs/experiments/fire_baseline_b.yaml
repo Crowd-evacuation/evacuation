@@ -1,0 +1,6 @@
+extends: ../frkt.yaml
+mechanism: baseline
+n_agents: 200
+fire:
+  cell: [31, 195]
+  at_step: 0

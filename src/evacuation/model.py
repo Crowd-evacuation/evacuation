@@ -16,7 +16,7 @@ from evacuation.fields import static_field, update_trails
 from evacuation.floorplan import load_map, validate_map
 from evacuation.guide import Guide
 from evacuation.informer import Informer
-from evacuation.messages import BLOCKED, CROWDED
+from evacuation.messages import BLOCKED, CROWDED, RUMOR
 
 MECHANISMS = ("baseline", "informers", "guides", "combined")   # combined: информаторы и проводники
 WITH_INFORMERS = ("informers", "combined")
@@ -448,7 +448,8 @@ class EvacuationModel:
         Сообщение слышат люди и проводники на евклидовом расстоянии не больше radius клеток
         от отправителя, если между ними нет стен (через стены не слышно). Сам отправитель
         сообщение не получает. Одна рассылка считается одним сообщением, сколько бы людей
-        его ни услышало.
+        его ни услышало: сообщение информатора — в messages_sent, слух (source="rumor") —
+        в rumors_sent. Ложь отдельно считает rumors.maybe_lie в lies_sent.
 
         Args:
             sender: отправитель (информатор или агент), нужен только его pos.
@@ -464,7 +465,10 @@ class EvacuationModel:
         ]
         for agent in recipients:
             agent.receive(message)
-        self.messages_sent += 1
+        if message.source == RUMOR:
+            self.rumors_sent += 1
+        else:
+            self.messages_sent += 1
         return recipients
 
     # управление во время прогона (кнопки и клики веб-страницы)
