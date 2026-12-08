@@ -2,7 +2,9 @@
 
 Каждый конфиг прогоняется с несколькими seed. Одна строка CSV — один прогон:
 series, config, mechanism, n_agents, seed, blocked, t100, t95, mean_exit_time, exit_cv,
-messages, radio, max_density, steps, evacuated, exit_<id>.
+messages, radio, max_density, steps, evacuated, mean_start_time, max_panic_share,
+rumors_sent, lies_sent, victims, mean_smoke_dose, informers_evacuated, informers_victims,
+informers_exit_time, exit_<id> (что значит каждая колонка — в CLAUDE.md и metrics.py).
 Серия (series) — начало имени конфига до первого «_»: scale_informers_200 -> scale.
 Тепловая карта (сколько шагов в среднем за прогон в клетке стоял человек) сохраняется
 для каждого конфига в results/heatmaps/<config>.npy.
@@ -25,6 +27,8 @@ from evacuation.model import EvacuationModel
 FIRST_COLUMNS = [
     "series", "config", "mechanism", "n_agents", "seed", "blocked", "t100", "t95",
     "mean_exit_time", "exit_cv", "messages", "radio", "max_density", "steps", "evacuated",
+    "mean_start_time", "max_panic_share", "rumors_sent", "lies_sent", "victims",
+    "mean_smoke_dose", "informers_evacuated", "informers_victims", "informers_exit_time",
 ]
 
 
