@@ -7,6 +7,9 @@ FREE = "free"
 BLOCKED = "blocked"
 CROWDED = "crowded"
 STATUSES = (FREE, BLOCKED, CROWDED)
+INFORMER = "informer"   # сообщение информатора
+RUMOR = "rumor"         # слух: пересказ от человека (в том числе ложь паникёра)
+SOURCES = (INFORMER, RUMOR)
 
 
 @dataclass(frozen=True)
@@ -21,7 +24,9 @@ class Message:
         exit_id: id выхода.
         status: "free", "blocked" или "crowded".
         step: шаг, на котором отправлено.
-        sender: id отправителя.
+        sender: id отправителя (информатора или человека, вместе с source однозначен).
+        source: "informer" или "rumor". Признака «это ложь» нет: слушатель не знает,
+            что ему врут.
     """
 
     type: str
@@ -29,13 +34,16 @@ class Message:
     status: str
     step: int
     sender: int
+    source: str = INFORMER
 
     def __post_init__(self):
-        """Проверить, что статус выхода из списка STATUSES."""
+        """Проверить, что статус выхода из STATUSES, а источник из SOURCES."""
         if self.status not in STATUSES:
             raise ValueError(f"Неизвестный статус выхода {self.status!r}, есть: {STATUSES}")
+        if self.source not in SOURCES:
+            raise ValueError(f"Неизвестный источник {self.source!r}, есть: {SOURCES}")
 
 
-def exit_status(exit_id, status, step, sender):
-    """Создать сообщение о состоянии выхода (короткая запись для информатора)."""
-    return Message(EXIT_STATUS, exit_id, status, step, sender)
+def exit_status(exit_id, status, step, sender, source=INFORMER):
+    """Создать сообщение о состоянии выхода (по умолчанию от информатора)."""
+    return Message(EXIT_STATUS, exit_id, status, step, sender, source)
