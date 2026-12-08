@@ -98,7 +98,8 @@ def test_model_loops_over_copy_of_informers():
 
 def test_run_waits_for_informers_that_can_leave():
     model = informer_room()
-    assert model.is_finished()   # людей нет, а этот информатор уходить не умеет
+    model.informers[0].can_leave = False   # информатор, который уходить не умеет
+    assert model.is_finished()   # людей нет, его не ждём
     model.informers[0].can_leave = True
     assert not model.is_finished()
     model.evacuate_informer(model.informers[0])
@@ -121,10 +122,11 @@ def test_informer_in_fire_becomes_victim():
 def test_informer_in_smoke_becomes_victim():
     model = informer_room(smoke_dose_limit=1.0)
     informer = model.informers[0]
-    model.smoke[informer.pos] = 1.0
+    floor = model.grid == 0
+    model.smoke[floor] = 1.0   # дым во всей комнате, отступать некуда
     model.step()
     assert informer.smoke_dose > 0 and informer in model.informers   # доза пока меньше
-    model.smoke[informer.pos] = 1.0
+    model.smoke[floor] = 1.0
     model.step()
     assert informer in model.victims and informer.victim_reason == "smoke"
 
