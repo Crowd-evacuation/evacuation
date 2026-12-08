@@ -1,0 +1,1 @@
+{extends: ../frkt.yaml, mechanism: baseline, n_agents: 200, panic_contagion: 0.0}

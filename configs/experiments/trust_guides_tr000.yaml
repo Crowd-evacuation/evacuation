@@ -1,0 +1,10 @@
+extends: ../frkt.yaml
+mechanism: guides
+n_agents: 200
+block_exit: {exit: B, at_step: 0}
+rumor_repeats: 3
+panic_contagion: 0.2
+share_panickers: 0.2
+lie_modes: [exaggerate, deny]
+trust_rumor: 0.0
+share_skeptics: 0.0

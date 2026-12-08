@@ -1,0 +1,1 @@
+{extends: ../frkt.yaml, mechanism: guides, n_agents: 200, premove_min: 5, premove_max: 60}

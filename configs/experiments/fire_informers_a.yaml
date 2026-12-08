@@ -1,0 +1,6 @@
+extends: ../frkt.yaml
+mechanism: informers
+n_agents: 200
+fire:
+  cell: [19, 50]
+  at_step: 0
