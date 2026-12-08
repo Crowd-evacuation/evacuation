@@ -159,7 +159,7 @@ def test_figure_builds():
     session.layer = "trails"
     session.steps(3)
     names = [t.name for t in session.figure().data]
-    assert "план" in names and "люди" in names and "следы" in names
+    assert "план" in names and "люди" in names and webmap.LAYERS["trails"] in names
 
 
 def test_app_builds():
