@@ -40,45 +40,103 @@ class Evacuee:
         self.k_d = k_d
         self.vision = vision
         self.panic = 0.0
+        self.prev_panic = 0.0     # паника на начало шага, её ставит модель
         self.exit_time = None
         self.exit_used = None
         self.visited = Counter()  # клетка -> сколько раз в ней был
+        self.group_wait = 0       # сколько шагов подряд ждёт отставших
+        self.waiting = False      # ждёт ли отставших на этом шаге
+        self.regrouping = False   # оторвался от группы и идёт к её центру
+        self.group_center = None
+
+    @property
+    def started(self):
+        """True, если время реакции прошло и агент двигается."""
+        return self.model.step_count >= self.start_step
 
     def decide(self):
         """Обновить знания и панику, выбрать целевой выход."""
         self.look_around()
         self.update_panic()
+        if self.group_id is not None:
+            self.share_with_group()
         self.choose_exit()
         self.follow_guide()
+        if self.group_id is not None:
+            self.follow_leader()
+            self.update_group_wait()
+        if not self.started:
+            self.notice_signals()
+
+    # восприятие
+
+    def current_vision(self):
+        """Радиус обзора с учётом дыма в своей клетке."""
+        drop = self.model.config["smoke_vision_drop"]
+        return self.vision * (1 - drop * self.model.smoke_at(self.pos))
 
     def look_around(self):
         """Запомнить выходы в радиусе обзора и заметить, если какой-то закрыт."""
         self.visited[self.pos] += 1
-        for exit_id in self.model.visible_exits(self.pos, self.vision):
+        for exit_id in self.model.visible_exits(self.pos, self.current_vision()):
             self.known_exits.add(exit_id)
             if exit_id in self.model.blocked:
                 self.learn_blocked(exit_id)
 
+    def sees_smoke(self):
+        """Видит ли агент в радиусе обзора клетку с заметным дымом."""
+        model = self.model
+        radius = self.current_vision()
+        level = model.config["premove_smoke_level"]
+        r0, c0 = self.pos
+        k = int(radius)
+        top, left = max(r0 - k, 0), max(c0 - k, 0)
+        window = model.smoke[top:r0 + k + 1, left:c0 + k + 1]
+        for dr, dc in np.argwhere(window >= level):
+            cell = (int(top + dr), int(left + dc))
+            if math.dist(cell, self.pos) <= radius and model.line_of_sight(self.pos, cell):
+                return True
+        return False
+
+    def visible(self, other, radius):
+        """Агент other не дальше radius и между нами нет стен."""
+        return (math.dist(other.pos, self.pos) <= radius
+                and self.model.line_of_sight(self.pos, other.pos))
+
+    # паника
+
     def update_panic(self):
-        """Паника растёт в толпе и спадает, когда вокруг свободно."""
+        """Паника заражается от соседей, растёт в толпе и в дыму, спадает, когда свободно."""
         cfg = self.model.config
         crowd = [
             a for a in self.model.agents_in_radius(self.pos, cfg["panic_crowd_radius"])
             if a is not self
         ]
+        # считаем по панике на начало шага, чтобы порядок агентов не влиял
+        if cfg["panic_contagion"] and crowd:
+            mean = sum(a.prev_panic for a in crowd) / len(crowd)
+            self.panic += cfg["panic_contagion"] * (mean - self.prev_panic)
+
         if len(crowd) >= cfg["panic_crowd_limit"]:
             self.panic += cfg["panic_rise"]
         else:
             self.panic -= cfg["panic_decay"]
+        self.panic += cfg["smoke_panic_rise"] * self.model.smoke_at(self.pos)
         self.panic = min(max(self.panic, 0.0), 1.0)
 
         # паника: меньше опираемся на знание здания, больше идём за толпой
         self.k_s = self.base_k_s * (1 - cfg["panic_ks_drop"] * self.panic)
         self.k_d = self.base_k_d * (1 + cfg["panic_kd_gain"] * self.panic)
 
+    # выбор выхода
+
+    def reachable(self, exit_id):
+        """Можно ли дойти до выхода из текущей клетки (огонь может его отрезать)."""
+        return math.isfinite(self.model.distance_to_exit(self.pos, exit_id))
+
     def choose_exit(self):
         """Выбрать ближайший открытый выход, по возможности не переполненный."""
-        open_exits = self.known_exits - self.known_blocked
+        open_exits = {e for e in self.known_exits - self.known_blocked if self.reachable(e)}
         if not open_exits:
             self.target_exit = None
             return
@@ -89,12 +147,15 @@ class Evacuee:
         )
 
     def follow_guide(self):
-        """Если рядом виден проводник, идти к его выходу."""
+        """Если рядом виден проводник, идти к его выходу. Скептик за проводником не идёт."""
+        if self.is_skeptic:
+            return
         radius = self.model.config["guide_follow_radius"]
         guides = [
             a for a in self.model.agents_in_radius(self.pos, radius)
             if a.is_guide and a.target_exit is not None
             and a.target_exit not in self.known_blocked
+            and self.reachable(a.target_exit)
             and self.model.line_of_sight(self.pos, a.pos)
         ]
         if not guides:
@@ -103,30 +164,163 @@ class Evacuee:
         self.known_exits.add(nearest.target_exit)
         self.target_exit = nearest.target_exit
 
+    # время реакции
+
+    def notice_signals(self):
+        """Пока стоит: видимые сигналы каждый шаг сокращают оставшееся ожидание."""
+        cfg = self.model.config
+        radius = cfg["premove_notice_radius"]
+        others = [a for a in self.model.agents_in_radius(self.pos, radius) if a is not self]
+
+        if not self.is_skeptic and any(
+            a.is_guide and self.visible(a, cfg["guide_follow_radius"]) for a in others
+        ):
+            self.shorten_wait(cfg["premove_factor_guide"])
+        moving = sum(1 for a in others if a.started and self.visible(a, radius))
+        if moving >= cfg["premove_social"]:
+            self.shorten_wait(cfg["premove_factor_social"])
+        if self.sees_smoke():
+            self.shorten_wait(cfg["premove_factor_smoke"])
+
+    def shorten_wait(self, factor):
+        """Умножить оставшееся ожидание на factor, но не меньше premove_min_reaction.
+
+        Если ожидание и так короче минимума, оно не меняется. Вся группа трогается вместе,
+        поэтому новое время старта получают и остальные члены группы.
+        """
+        cfg = self.model.config
+        now = self.model.step_count
+        left = self.start_step - now
+        if left <= 0:
+            return
+        min_left = cfg["premove_min_reaction"] / cfg["step_seconds"]
+        self.start_step = now + max(left * factor, min(left, min_left))
+        for member in self.group_members():
+            member.start_step = min(member.start_step, self.start_step)
+
+    # группы
+
+    def group_members(self):
+        """Члены своей группы, которые ещё в здании (вместе с собой)."""
+        if self.group_id is None:
+            return []
+        return self.model.groups.get(self.group_id, [])
+
+    def share_with_group(self):
+        """Что знает один член группы, узнают все: выходы, закрытые и переполненные."""
+        for member in self.group_members():
+            if member is not self:
+                self.known_exits |= member.known_exits
+                self.known_blocked |= member.known_blocked
+                self.known_crowded |= member.known_crowded
+
+    def follow_leader(self):
+        """Взять цель лидера группы: кто знает больше выходов, при равенстве меньший id."""
+        leader = min(self.group_members(), key=lambda a: (-len(a.known_exits), a.id))
+        target = leader.target_exit
+        if (leader is not self and target is not None and target not in self.known_blocked
+                and self.reachable(target)):
+            self.target_exit = target
+
+    def update_group_wait(self):
+        """Решить, ждать ли отставших.
+
+        Группа растянулась, если кто-то дальше group_max_dist от её центра. Тогда остальные
+        стоят, но не в дверях и не на выходе, и не дольше group_max_wait секунд подряд.
+        Кто оторвался (отстал или ушёл вперёд), не ждёт, а идёт к центру группы.
+        Собрались — счётчик сбрасывается.
+        """
+        cfg = self.model.config
+        members = self.group_members()
+        self.group_center = tuple(np.mean([m.pos for m in members], axis=0))
+        far = [m for m in members if math.dist(m.pos, self.group_center) > cfg["group_max_dist"]]
+        self.regrouping = self in far
+        if not far:
+            self.group_wait = 0
+            self.waiting = False
+            return
+        max_wait = cfg["group_max_wait"] / cfg["step_seconds"]
+        self.waiting = (self not in far and self.group_wait < max_wait
+                        and self.pos not in self.model.exit_of_cell and not self.in_narrow())
+        if self.waiting:
+            self.group_wait += 1
+
+    def in_narrow(self):
+        """Узкое место: среди 8 соседних клеток не меньше 4 стен (край карты — тоже стена)."""
+        grid = self.model.grid
+        r, c = self.pos
+        walls = 0
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                nb = (r + dr, c + dc)
+                if (dr, dc) != (0, 0) and (not self.model.in_bounds(nb) or grid[nb] == 1):
+                    walls += 1
+        return walls >= 4
+
+    # движение
+
+    def own_speed(self):
+        """Своя скорость с учётом дыма в клетке."""
+        drop = self.model.config["smoke_speed_drop"]
+        return self.speed * (1 - drop * self.model.smoke_at(self.pos))
+
+    def effective_speed(self):
+        """Скорость, которую использует модель: в группе — по самому медленному."""
+        members = self.group_members()
+        if not members:
+            return self.own_speed()
+        return min(m.own_speed() for m in members)
+
     def choose_cell(self):
         """Вернуть клетку, в которую агент хочет шагнуть (сам не двигается).
 
-        Если выход не выбран, агент ищет его: идёт за толпой по следам
-        и предпочитает клетки, где ещё не был.
+        До конца времени реакции и пока ждёт отставших агент стоит. Если выход не выбран
+        или до него не дойти, агент ищет выход: идёт за толпой по следам и предпочитает
+        клетки, где ещё не был. Дымных клеток избегает, в группе держится ближе к центру.
         """
-        cells = [self.pos] + [c for c in self.model.neighbors(self.pos) if self.model.is_free(c)]
-        scores = np.array([self.k_d * self.model.trail(c) for c in cells])
-        if self.target_exit is not None:
-            scores -= self.k_s * np.array([
-                self.model.distance_to_exit(c, self.target_exit) for c in cells
-            ])
+        if not self.started or self.waiting:
+            return self.pos
+        model = self.model
+        cfg = model.config
+        cells = [self.pos] + [c for c in model.neighbors(self.pos) if model.is_free(c)]
+        scores = np.array([
+            self.k_d * model.trail(c) - cfg["k_smoke"] * model.smoke_at(c) for c in cells
+        ])
+
+        dist = None
+        if self.regrouping:
+            # оторвался от группы: идём к её центру, а не к выходу
+            dist = np.array([math.dist(c, self.group_center) for c in cells])
+        elif self.target_exit is not None:
+            dist = np.array([model.distance_to_exit(c, self.target_exit) for c in cells])
+        if dist is not None and np.isfinite(dist).any():
+            # клетки, откуда до выхода не дойти, не выбираем совсем
+            finite = np.isfinite(dist)
+            scores = np.where(finite, scores - self.k_s * np.where(finite, dist, 0), -np.inf)
         else:
             visits = np.array([self.visited[c] for c in cells])
-            scores -= self.model.config["explore_visited"] * visits
+            scores -= cfg["explore_visited"] * visits
+
+        if self.group_center is not None and len(self.group_members()) > 1:
+            scores -= cfg["k_group"] * np.array([math.dist(c, self.group_center) for c in cells])
+
         # вычитаем максимум, иначе exp уходит в 0 на больших картах
         weights = np.exp(scores - scores.max())
-        i = self.model.rng.choice(len(cells), p=weights / weights.sum())
+        i = model.rng.choice(len(cells), p=weights / weights.sum())
         return cells[i]
 
+    # сообщения
+
     def receive(self, message):
-        """Принять сообщение и обновить список известных выходов."""
+        """Принять сообщение и обновить список известных выходов.
+
+        Новое сообщение информатора сокращает время реакции (кроме скептика).
+        """
         if message.type != "exit_status":
             return
+        if (not self.started and not self.is_skeptic
+                and getattr(message, "source", "informer") == "informer"):
+            self.shorten_wait(self.model.config["premove_factor_informer"])
         exit_id = message.exit_id
         self.known_exits.add(exit_id)
         if message.status == "blocked":
