@@ -5,6 +5,8 @@
 
 from dash import html
 
+from evacuation import rumors
+
 
 def row(key, value):
     """Строка «подпись — значение» (класс kv из assets/style.css)."""
@@ -50,11 +52,31 @@ def status(agent, model):
     return f"идёт к выходу {agent.target_exit}"
 
 
+def beliefs_text(agent):
+    """Что думает о каждом выходе: видел сам или счётчик уверенности «закрыт»."""
+    beliefs = agent.beliefs
+    parts = []
+    for exit_id in sorted(set(beliefs.seen) | set(beliefs.score)):
+        if exit_id in beliefs.seen:
+            state = "закрыт" if beliefs.seen[exit_id] else "открыт"
+            parts.append(f"{exit_id}: видел, {state}")
+        else:
+            parts.append(f"{exit_id}: {beliefs.score[exit_id]:+.2f}")
+    return "; ".join(parts) or "нет"
+
+
+def lie_text(agent):
+    """Какую ложь паникёр может сказать прямо сейчас."""
+    lies = [f"{exit_id} {'закрыт' if status == 'blocked' else 'открыт'}"
+            for _, exit_id, status in rumors.lie_options(agent)]
+    return "врёт: " + ", ".join(lies) if lies else "не врёт"
+
+
 def traits(agent):
-    """Особенности человека: паникёр, скептик."""
+    """Особенности человека: паникёр (и врёт ли сейчас), скептик."""
     found = []
     if agent.is_panicker:
-        found.append("паникёр")
+        found.append(f"паникёр, {lie_text(agent)}")
     if agent.is_skeptic:
         found.append("скептик")
     return ", ".join(found) or "нет"
@@ -81,6 +103,7 @@ def render(agent, model):
         row("Знает выходы", exits_text(agent.known_exits)),
         row("Считает закрытыми", exits_text(agent.known_blocked)),
         row("Считает переполненными", exits_text(agent.known_crowded)),
+        row("Уверенность «закрыт»", beliefs_text(agent)),
         row("Паника", f"{agent.panic:.2f}"),
         row("Особенности", traits(agent)),
         row("Начал движение", seconds(agent.start_step, model)),
