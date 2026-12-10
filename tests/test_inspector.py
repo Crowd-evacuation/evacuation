@@ -4,6 +4,7 @@ from pathlib import Path
 
 from evacuation.agents import Evacuee
 from evacuation.config import load_config
+from evacuation.messages import Message
 from evacuation.model import EvacuationModel
 from evacuation.web import inspector
 
@@ -68,3 +69,14 @@ def test_card_for_victim():
     model.step()
     assert agent in model.victims
     assert "жертва (дым)" in text(inspector.render(agent, model))
+
+
+def test_card_shows_beliefs_and_lies():
+    model = make_model(rumor_repeats=3)
+    agent = add(model, (5, 5))
+    agent.is_panicker = True
+    agent.receive(Message("exit_status", "A", "blocked", step=0, sender=0))
+    agent.panic = 0.9
+    card = text(inspector.render(agent, model))
+    assert "A: +1.00" in card
+    assert "паникёр, врёт: A открыт" in card

@@ -9,6 +9,10 @@ from collections import Counter
 
 import numpy as np
 
+from evacuation import rumors
+from evacuation.beliefs import GROUP, Beliefs, source_weight
+from evacuation.messages import BLOCKED, CROWDED, EXIT_STATUS, FREE, INFORMER
+
 
 class Evacuee:
     """Человек, эвакуирующийся из здания."""
@@ -48,6 +52,8 @@ class Evacuee:
         self.waiting = False      # ждёт ли отставших на этом шаге
         self.regrouping = False   # оторвался от группы и идёт к её центру
         self.group_center = None
+        self.beliefs = Beliefs(model)
+        self.rumor_state = None   # заводит rumors.state при первой новости
 
     @property
     def started(self):
@@ -67,6 +73,13 @@ class Evacuee:
             self.update_group_wait()
         if not self.started:
             self.notice_signals()
+        self.talk()
+
+    def talk(self):
+        """Ослабить старые сообщения и пересказать новости соседям (паникёр может соврать)."""
+        self.beliefs.decay()
+        rumors.share_news(self)
+        rumors.maybe_lie(self)
 
     # восприятие
 
@@ -79,9 +92,13 @@ class Evacuee:
         """Запомнить выходы в радиусе обзора и заметить, если какой-то закрыт."""
         self.visited[self.pos] += 1
         for exit_id in self.model.visible_exits(self.pos, self.current_vision()):
-            self.known_exits.add(exit_id)
-            if exit_id in self.model.blocked:
-                self.learn_blocked(exit_id)
+            new = self.learn_exit(exit_id)
+            blocked = exit_id in self.model.blocked
+            changed = self.beliefs.see(exit_id, blocked)
+            if changed or (exit_id in self.known_blocked) != blocked:
+                self.change_mind(exit_id, BLOCKED if blocked else FREE)
+            elif new:
+                rumors.note_news(self, exit_id, FREE)
 
     def sees_smoke(self):
         """Видит ли агент в радиусе обзора клетку с заметным дымом."""
@@ -207,12 +224,23 @@ class Evacuee:
         return self.model.groups.get(self.group_id, [])
 
     def share_with_group(self):
-        """Что знает один член группы, узнают все: выходы, закрытые и переполненные."""
+        """Известные и переполненные выходы в группе общие.
+
+        Закрыт выход или открыт, группа узнаёт через tell_group, когда кто-то передумал.
+        """
         for member in self.group_members():
             if member is not self:
                 self.known_exits |= member.known_exits
-                self.known_blocked |= member.known_blocked
                 self.known_crowded |= member.known_crowded
+
+    def tell_group(self, exit_id, status):
+        """Сказать своей группе, что думаешь о выходе (вес trust_group)."""
+        weight = source_weight(self, GROUP)
+        for member in self.group_members():
+            if member is not self:
+                member.known_exits.add(exit_id)
+                if member.beliefs.hear(exit_id, status, weight):
+                    member.change_mind(exit_id, status)
 
     def follow_leader(self):
         """Взять цель лидера группы: кто знает больше выходов, при равенстве меньший id."""
@@ -312,24 +340,52 @@ class Evacuee:
     # сообщения
 
     def receive(self, message):
-        """Принять сообщение и обновить список известных выходов.
+        """Принять сообщение информатора или слух.
 
-        Новое сообщение информатора сокращает время реакции (кроме скептика).
+        Сообщение с весом 0 (скептик) пропускается целиком: даже о новом выходе агент из
+        него не узнаёт. Новое сообщение информатора сокращает время реакции (кроме скептика).
         """
-        if message.type != "exit_status":
+        if message.type != EXIT_STATUS:
             return
-        if (not self.started and not self.is_skeptic
-                and getattr(message, "source", "informer") == "informer"):
+        weight = source_weight(self, message.source)
+        if weight == 0:
+            return
+        if not self.started and not self.is_skeptic and message.source == INFORMER:
             self.shorten_wait(self.model.config["premove_factor_informer"])
-        exit_id = message.exit_id
-        self.known_exits.add(exit_id)
-        if message.status == "blocked":
-            self.learn_blocked(exit_id)
-        elif message.status == "crowded":
+        exit_id, status = message.exit_id, message.status
+        new = self.learn_exit(exit_id)
+        if status == CROWDED:
             self.known_crowded.add(exit_id)
-        elif message.status == "free":
-            self.known_blocked.discard(exit_id)
+        elif status == FREE:
             self.known_crowded.discard(exit_id)
+        if self.beliefs.hear(exit_id, status, weight):
+            self.change_mind(exit_id, status)
+        elif new and not self.beliefs.is_blocked(exit_id):
+            rumors.note_news(self, exit_id, FREE)
+        self.choose_exit()
+
+    def learn_exit(self, exit_id):
+        """Запомнить выход; True, если раньше агент о нём не знал.
+
+        Новый открытый выход — тоже новость: без этого по толпе расходилось бы только
+        «B закрыт», а куда идти вместо него — нет.
+        """
+        new = exit_id not in self.known_exits
+        self.known_exits.add(exit_id)
+        return new
+
+    def change_mind(self, exit_id, status):
+        """Мнение о выходе поменялось: обновить known_blocked, пересказать, выбрать выход.
+
+        known_blocked меняется только по этому выходу: закрытые выходы, которые информатор
+        передал ушедшему с поста проводнику (model.evacuate_informer), не теряются.
+        """
+        if self.beliefs.is_blocked(exit_id):
+            self.learn_blocked(exit_id)
+        else:
+            self.known_blocked.discard(exit_id)
+        rumors.note_news(self, exit_id, status)
+        self.tell_group(exit_id, status)
         self.choose_exit()
 
     def learn_blocked(self, exit_id):

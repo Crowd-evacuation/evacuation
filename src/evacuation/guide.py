@@ -23,6 +23,7 @@ class Guide(Evacuee):
         """
         self.look_around()
         self.choose_exit()
+        self.talk()
 
     def learn_blocked(self, exit_id):
         """Отметить выход закрытым; у проводника паника при этом не растёт."""
