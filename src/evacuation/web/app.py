@@ -869,8 +869,8 @@ def render_side(session, html):
         strip = default_panel(session, html)
     agent = session.selected() if session.mode == "run" else None
     if agent is None:
-        hint = ("Выберите «посмотреть информацию о человеке» в колонке «Действия на карте» "
-                "и кликните по точке на карте.")
+        hint = ("Выберите «посмотреть информацию о человеке» в карточке «Действия на карте» "
+                "над картой и кликните по точке на карте.")
         return strip, [html.H3("Человек"), html.P(hint, className="hint")]
     inspector = optional_module("inspector")
     inspected = (inspector.render(agent, session.model) if inspector is not None
@@ -1037,9 +1037,12 @@ def create_app(session=None):
         scenario,
     ])
     run_bottom = html.Div(className="col-group only-run", children=[
+        html.Div(id="inspector", className="card control"),
+    ])
+    # над полосой с числами: что показать на карте и что делает клик, две карточки пополам
+    map_tools = html.Div(className="map-tools only-run", children=[
         column("Отобразить на карте", pills("layer", webmap.LAYERS.items(), session.layer)),
         column("Действия на карте", pills("tool-run", RUN_TOOLS.items(), "inspect")),
-        html.Div(id="inspector", className="card control"),
     ])
 
     app = Dash(__name__, title="Эвакуация")
@@ -1048,6 +1051,7 @@ def create_app(session=None):
         html.Div([
             html.Div([setup_top, run_top, setup_bottom, run_bottom], className="left-col"),
             html.Div([
+                map_tools,
                 html.Div(id="panels", className="stats-strip"),
                 html.Div([
                     html.Div([

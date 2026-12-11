@@ -45,6 +45,9 @@ body {
 .stats-strip .stat { background: var(--card); border: 1px solid var(--line); }
 .stat.time .value { font-size: 28px; }
 
+/* в прогоне над числами: «Отобразить на карте» и «Действия на карте» пополам */
+.map-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
 /* слева одна колонка карточек, справа числа и карта */
 .left-col { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; }
 .mode-setup .left-col { width: 240px; }
