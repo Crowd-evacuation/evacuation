@@ -13,7 +13,7 @@ import numpy as np
 from evacuation import fire
 from evacuation.agents import Evacuee
 from evacuation.fields import static_field, update_trails
-from evacuation.floorplan import load_map, validate_map
+from evacuation.floorplan import edit_walls, load_map, validate_map
 from evacuation.guide import Guide
 from evacuation.informer import Informer
 from evacuation.messages import BLOCKED, CROWDED, RUMOR
@@ -46,18 +46,22 @@ def resolve_path(path):
 class EvacuationModel:
     """Модель эвакуации: сетка, выходы, поля, агенты и шаг симуляции."""
 
-    def __init__(self, config, populate=True):
+    def __init__(self, config, populate=True, walls=None):
         """Создать модель по словарю конфигурации (см. configs/base.yaml).
 
         Args:
             config: словарь параметров.
             populate: расставить n_agents агентов сразу (False удобно для тестов).
+            walls: правки стен со страницы, список (wall, клетки): wall=True — поставить,
+                False — убрать. Применяются к карте до расстановки людей и информаторов.
         """
         self.config = config
         self.rng = np.random.default_rng(config.get("seed"))
 
         self.grid, self.exits = load_map(resolve_path(config["map"]))
         validate_map(self.grid, self.exits)
+        for wall, cells in walls or ():
+            self.grid, _ = edit_walls(self.grid, self.exits, cells, wall)
         # обратный словарь: клетка -> id выхода
         self.exit_of_cell = {cell: e for e, cells in self.exits.items() for cell in cells}
 
@@ -533,6 +537,67 @@ class EvacuationModel:
                 return
         ids = ", ".join(str(x.id) for x in self.informers) or "никого"
         raise ValueError(f"Нет информатора номер {informer_id} на посту, на постах: {ids}")
+
+    def add_wall(self, cells):
+        """Поставить стену в клетках cells во время прогона (например, отрезок со страницы).
+
+        Стена ставится только на пол: не на выход, не на человека, проводника или информатора,
+        не в огонь; где стена уже есть, клетка пропускается. Если после правки какой-то выход
+        отрезан или часть пола недостижима (например, люди заперты в комнате), правка не
+        применяется целиком.
+
+        Returns:
+            клетки, где появилась стена.
+
+        Raises:
+            ValueError: если правка недопустима; карта тогда не меняется.
+        """
+        cells = [(int(r), int(c)) for r, c in cells]
+        taken = {agent.pos for agent in self.agents} | {i.pos for i in self.informers}
+        for cell in cells:
+            if not self.in_bounds(cell) or self.grid[cell] == 1:
+                continue   # вне карты — ошибку даст edit_walls, стену пропускаем
+            if cell in taken:
+                raise ValueError(f"Нельзя поставить стену на человека или информатора: {cell}")
+            if self.fire[cell]:
+                raise ValueError(f"Нельзя поставить стену в огонь: клетка {cell}")
+        grid, changed = edit_walls(self.grid, self.exits, cells, wall=True)
+        self._set_grid(grid, changed)
+        return changed
+
+    def remove_wall(self, cells):
+        """Убрать стену в клетках cells во время прогона; клетки пола пропускаются.
+
+        Крайние клетки карты убрать нельзя. Если после правки появились клетки пола, от
+        которых не дойти до выхода (например, убрана одна клетка внутри толстой стены),
+        правка не применяется.
+
+        Returns:
+            клетки, где стены больше нет.
+
+        Raises:
+            ValueError: если правка недопустима; карта тогда не меняется.
+        """
+        grid, changed = edit_walls(self.grid, self.exits, cells, wall=False)
+        self._set_grid(grid, changed)
+        return changed
+
+    def _set_grid(self, grid, changed):
+        """Заменить карту после правки стен и пересчитать всё, что от неё зависит.
+
+        В новых стенах обнуляются следы и дым, источники дыма там пропадают. Статические поля
+        и расстояние до огня пересчитываются так же, как после изменения огня. Видимость
+        (line_of_sight) и соседи считаются по self.grid каждый раз, их пересчитывать не надо.
+        """
+        if not changed:
+            return
+        self.grid = grid
+        walls = grid == 1
+        self.trails[walls] = 0.0
+        self.smoke[walls] = 0.0
+        self.smoke_sources = {cell for cell in self.smoke_sources if grid[cell] == 0}
+        self.fire_changed = True
+        fire.update_fields(self)
 
     def _check_exit(self, exit_id):
         """Ошибка, если такого выхода на карте нет."""

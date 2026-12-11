@@ -129,3 +129,70 @@ def test_effective_speed_is_used_when_agent_has_it():
     for _ in range(10):
         model.step()
     assert agent.pos == (5, 5)
+
+
+# стены во время прогона (add_wall, remove_wall)
+
+def room(**overrides):
+    """Тестовая комната без людей: выходы A (строки 2-3) и B (строки 6-7) в столбце 29."""
+    return EvacuationModel(make_config(**overrides), populate=False)
+
+
+def test_wall_across_room_changes_static_field():
+    model = room()
+    before = model.distance_to_exit((2, 5), "A")
+    model.add_wall([(r, 20) for r in range(1, 8)])   # поперёк комнаты, внизу проход в ряду 8
+    assert model.grid[1, 20] == 1 and model.grid[7, 20] == 1
+    assert model.distance_to_exit((2, 5), "A") > before + 4   # к A теперь в обход снизу
+
+
+def test_wall_is_not_put_on_person_or_exit():
+    model = room()
+    model.add_agent(person(model, (6, 5)))
+    with pytest.raises(ValueError, match="человека"):
+        model.add_wall([(6, 4), (6, 5)])
+    with pytest.raises(ValueError, match="выход"):
+        model.add_wall([(2, 29)])
+    assert model.grid[6, 4] == 0   # правка не применилась даже частично
+
+
+def test_wall_cutting_off_exit_or_locking_people_is_rejected():
+    model = room()
+    with pytest.raises(ValueError, match="отрезан"):
+        model.add_wall([(r, 28) for r in range(1, 5)])   # стена перед выходом A
+    with pytest.raises(ValueError, match="не достижимы"):
+        model.add_wall([(r, 20) for r in range(1, 9)])   # левая часть комнаты заперта
+    assert (model.grid[1:9, 20] == 0).all() and model.grid[1, 28] == 0
+
+
+def test_removed_wall_opens_short_path():
+    model = room()
+    model.add_wall([(r, 20) for r in range(1, 8)])
+    before = model.distance_to_exit((2, 5), "A")
+    opened = [(r, 20) for r in range(1, 4)]
+    assert model.remove_wall(opened + [(5, 5)]) == opened   # клетка пола пропускается
+    assert model.distance_to_exit((2, 5), "A") < before
+
+
+def test_border_wall_cannot_be_removed():
+    model = room()
+    with pytest.raises(ValueError, match="Крайнюю"):
+        model.remove_wall([(0, 5)])
+    assert model.grid[0, 5] == 1
+
+
+def test_new_wall_clears_smoke_and_trails():
+    model = room()
+    model.smoke[6, 6] = 0.5
+    model.trails[6, 6] = 2.0
+    model.add_smoke((6, 6))
+    model.add_wall([(6, 6)])
+    assert model.smoke[6, 6] == 0 and model.trails[6, 6] == 0
+    assert (6, 6) not in model.smoke_sources
+
+
+def test_walls_from_page_are_applied_before_people():
+    wall = [(r, 20) for r in range(1, 4)]
+    model = EvacuationModel(make_config(n_agents=150), walls=[(True, wall)])
+    assert all(model.grid[cell] == 1 for cell in wall)
+    assert all(model.grid[agent.pos] == 0 for agent in model.agents)

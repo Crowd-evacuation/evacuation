@@ -7,11 +7,16 @@
 браузера. Dash подключается только в create_app.
 
 Режим подготовки: конфиг-основа, основные поля, расстановка кликом (информатор, закрыть /
-открыть выход, огонь, дым), расширенные настройки (ADVANCED_SECTIONS), проверка значений,
-сохранение в configs/custom/ и запуск. Механизм страница выбирает сама (choose_mechanism).
+открыть выход, огонь, дым, поставить / убрать стену), расширенные настройки
+(ADVANCED_SECTIONS), проверка значений, сохранение в configs/custom/ и запуск. Механизм
+страница выбирает сама (choose_mechanism).
 Режим прогона: пауза, шаг, скорость, «Заново», что отобразить на карте и действия по клику
-(информация о человеке, выход, огонь, дым, перенос информатора). Ошибки показываются красной
-плашкой рядом с местом клика, других сообщений нет.
+(информация о человеке, выход, огонь, дым, перенос информатора, поставить / убрать стену).
+Ошибки показываются красной плашкой рядом с местом клика, других сообщений нет.
+
+Стена ставится и убирается отрезком в два клика: первый клик — начало, второй — конец.
+Правки стен из подготовки хранит Session.walls и передаёт модели при каждом запуске; в файл
+они не сохраняются.
 
 Полоса с числами (panels.py, участник 3) и карточка человека (inspector.py, участник 2)
 подключаются, если их файлы есть; пока их нет, страница показывает простую замену.
@@ -56,10 +61,12 @@ PLACEMENT_KEYS = ("informer_positions", "block_exit", "fire", "smoke_sources")
 ADVANCED_SKIP = {"map", "mechanism"}   # механизм страница выбирает сама
 
 SETUP_TOOLS = {"informer": "информатор", "exit": "закрыть / открыть выход", "fire": "огонь",
-               "smoke": "дым"}
+               "smoke": "дым", "wall_add": "поставить стену", "wall_remove": "убрать стену"}
 RUN_TOOLS = {"inspect": "посмотреть информацию о человеке", "exit": "закрыть / открыть выход",
              "fire": "поджечь клетку", "smoke": "пустить дым",
-             "informer": "переставить информатора"}
+             "informer": "переставить информатора", "wall_add": "поставить стену",
+             "wall_remove": "убрать стену"}
+WALL_TOOLS = ("wall_add", "wall_remove")
 SPEEDS = (1, 2, 5)     # шагов модели за кадр страницы
 
 # проверка значений перед запуском и сохранением
@@ -394,6 +401,22 @@ def exit_near(model, cell, radius=2):
     return best[1] if best else None
 
 
+def line_cells(a, b):
+    """Клетки отрезка от a до b включительно, по тому же правилу, что line_of_sight.
+
+    Наклонный отрезок идёт ступеньками по диагонали; сквозь такую стену не пройти, потому что
+    срезать угол стены нельзя (model.neighbors).
+    """
+    steps = max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+    cells = []
+    for i in range(steps + 1):
+        t = i / steps if steps else 0.0
+        cell = (round(a[0] + (b[0] - a[0]) * t), round(a[1] + (b[1] - a[1]) * t))
+        if cell not in cells:
+            cells.append(cell)
+    return cells
+
+
 def choose_mechanism(config):
     """Механизм по тому, что задано на странице.
 
@@ -417,6 +440,9 @@ class Session:
         base_path: конфиг-основа, путь от корня проекта.
         overrides: ключи, изменённые на странице относительно основы.
         placements: расстановка кликом (см. placements_from).
+        walls: правки стен из подготовки, список (wall, клетки): True — поставить, False —
+            убрать; передаются модели при каждом запуске.
+        wall_start: начало стены после первого клика, (инструмент, клетка), или None.
         preview: модель без людей, только план этажа, для карты в режиме подготовки.
         model, recorder: модель прогона и её журнал метрик.
         running: идёт ли прогон (False — пауза или прогон закончен).
@@ -435,6 +461,8 @@ class Session:
         self.base_config = base_config
         self.overrides = {}
         self.placements = placements_from(self.base_config)
+        self.walls = []   # новая основа — может быть другая карта, правки стен сбрасываются
+        self.wall_start = None
         # расставить то, что подразумевает механизм основы: у серий все информаторы и доля
         # проводников наследуются от frkt.yaml, но baseline их не использует
         mechanism = self.base_config.get("mechanism", "baseline")
@@ -516,6 +544,12 @@ class Session:
         model = self.preview
         if model is None:
             return
+        if tool in WALL_TOOLS:
+            cells = self._wall_click(cell, tool)
+            if cells is not None:
+                self._wall_setup(cells, tool == "wall_add")
+            return
+        self.wall_start = None
         if tool == "exit":
             exit_id = exit_near(model, cell)
             if exit_id is None:
@@ -547,6 +581,48 @@ class Session:
                 events.remove(same[0])
             else:
                 events.append({"cell": list(cell), "at_step": 0})
+
+    def _wall_click(self, cell, tool):
+        """Стена отрезком в два клика: первый клик запоминает начало, второй — конец.
+
+        Returns:
+            клетки отрезка после второго клика; None после первого.
+        """
+        model = self.preview if self.mode == "setup" else self.model
+        if not model.in_bounds(cell):
+            self._fail(f"Клетка {cell} вне карты")
+            return None
+        if self.wall_start is None or self.wall_start[0] != tool:
+            self.wall_start = (tool, cell)
+            return None
+        start = self.wall_start[1]
+        self.wall_start = None
+        return line_cells(start, cell)
+
+    def _wall_setup(self, cells, wall):
+        """Поставить или убрать стену в подготовке: на карте-превью и в списке правок."""
+        if wall:
+            placed = {tuple(c) for c in self.placements["informer_positions"]}
+            placed |= {tuple(e["cell"]) for key in ("fire", "smoke_sources")
+                       for e in self.placements[key]}
+            if placed & set(cells):
+                self._fail("Нельзя поставить стену на информатора, огонь или дым")
+                return
+        if self._edit_walls(self.preview, cells, wall):
+            self.walls.append((wall, cells))
+
+    def _edit_walls(self, model, cells, wall):
+        """Поставить или убрать стену в модели; ошибку показать на странице. True, если вышло."""
+        try:
+            if wall:
+                model.add_wall(cells)
+            else:
+                model.remove_wall(cells)
+        except ValueError as err:
+            what = "Стену поставить нельзя" if wall else "Стену убрать нельзя"
+            self._fail(f"{what}: {err}")
+            return False
+        return True
 
     def save(self, name=None):
         """Сохранить настройки в configs/custom/<name>.yaml через extends от основы.
@@ -590,7 +666,7 @@ class Session:
         if not self._check():
             return False
         try:
-            self.model = EvacuationModel(self.config())
+            self.model = EvacuationModel(self.config(), walls=self.walls)
         except (ValueError, KeyError, TypeError) as err:
             self._fail(f"Ошибка конфига: {err}")
             return False
@@ -599,6 +675,7 @@ class Session:
         self.running = True
         self.selected_id = None
         self.moving_informer = None
+        self.wall_start = None
         self.message, self.error = None, False
         return True
 
@@ -607,8 +684,12 @@ class Session:
         return self.start()
 
     def to_setup(self):
-        """Вернуться в режим подготовки; расстановка и правки сохраняются."""
+        """Вернуться в режим подготовки; расстановка и правки (и стены) сохраняются.
+
+        Стены, поставленные во время прогона, остаются только в той модели.
+        """
         self.mode = "setup"
+        self.wall_start = None
         self.running = False
         self.model = None
         self.recorder = None
@@ -647,6 +728,12 @@ class Session:
         model = self.model
         if model is None:
             return
+        if tool in WALL_TOOLS:
+            cells = self._wall_click(cell, tool)
+            if cells is not None:
+                self._edit_walls(model, cells, tool == "wall_add")
+            return
+        self.wall_start = None
         try:
             if tool == "inspect":
                 agent = model.occupied.get(cell)
@@ -698,11 +785,13 @@ class Session:
 
     def figure(self):
         """Фигура карты для текущего режима."""
+        wall_start = self.wall_start[1] if self.wall_start else None
         if self.mode == "run":
-            return webmap.build_figure(self.model, self.layer, self.recorder, self.selected())
+            return webmap.build_figure(self.model, self.layer, self.recorder, self.selected(),
+                                       wall_start=wall_start)
         if self.preview is None:
             return {"data": [], "layout": {}}
-        return webmap.build_figure(self.preview, setup=self.placements)
+        return webmap.build_figure(self.preview, setup=self.placements, wall_start=wall_start)
 
 
 # панель и инспектор

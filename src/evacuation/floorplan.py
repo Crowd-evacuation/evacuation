@@ -121,3 +121,52 @@ def validate_map(grid, exits):
             f"{int(unreachable.sum())} клеток пола не достижимы ни из одного выхода, "
             f"например ({r}, {c}). Проверьте, замкнуты ли стены и нарисованы ли двери"
         )
+
+
+def edit_walls(grid, exits, cells, wall):
+    """Поставить (wall=True) или убрать (wall=False) стены в клетках cells и проверить карту.
+
+    Ставить стену можно только на пол и не на выход; там, где стена уже есть, клетка
+    пропускается. Убрать нельзя крайние клетки карты (это внешняя стена); клетки пола
+    пропускаются. После правки карта проверяется validate_map, поэтому нельзя отрезать выход
+    или оставить клетки пола, от которых не дойти до выхода.
+
+    Args:
+        grid: карта (0 пол, 1 стена), сама не меняется.
+        exits: выходы {id: клетки}.
+        cells: клетки (row, col), например отрезок, нарисованный на странице.
+        wall: True — поставить стену, False — убрать.
+
+    Returns:
+        (новая карта, список изменённых клеток).
+
+    Raises:
+        ValueError: клетка вне карты, стена на выходе, крайняя клетка или карта не прошла
+            проверку. Тогда не меняется ничего.
+    """
+    height, width = grid.shape
+    exit_cells = {cell for cells_of_exit in exits.values() for cell in cells_of_exit}
+    changed = []
+    for raw in cells:
+        r, c = int(raw[0]), int(raw[1])
+        if not (0 <= r < height and 0 <= c < width):
+            raise ValueError(f"Клетка ({r}, {c}) вне карты")
+        if (r, c) in changed:
+            continue
+        if wall:
+            if grid[r, c] == WALL:
+                continue
+            if (r, c) in exit_cells:
+                raise ValueError(f"Нельзя поставить стену на выход: клетка ({r}, {c})")
+        else:
+            if grid[r, c] == FLOOR:
+                continue
+            if r in (0, height - 1) or c in (0, width - 1):
+                raise ValueError(f"Крайнюю клетку карты ({r}, {c}) убрать нельзя")
+        changed.append((r, c))
+    new = grid.copy()
+    for cell in changed:
+        new[cell] = WALL if wall else FLOOR
+    if changed:
+        validate_map(new, exits)
+    return new, changed
