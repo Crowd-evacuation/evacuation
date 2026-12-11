@@ -71,12 +71,13 @@ UNIT_KEYS = {   # доли, вероятности, уровни и множит
     "panic_level", "fire_spread_prob", "smoke_emission", "smoke_alpha", "smoke_delta",
     "smoke_vision_drop", "smoke_speed_drop", "smoke_panic_rise", "trust_informer",
     "trust_rumor", "trust_group", "skeptic_trust", "belief_decay", "panic_lie_threshold",
-    "informer_smoke_level",
+    "informer_smoke_level", "exit_smoke_level", "panic_ignore_fire",
 }
 COUNT_KEYS = {   # целые, не меньше 0: радиусы в клетках и счётчики
     "seed", "vision", "message_radius", "guide_follow_radius", "panic_crowd_radius",
     "panic_crowd_limit", "premove_social", "premove_notice_radius", "rumor_repeats",
-    "talk_radius", "group_max_dist", "informer_danger_radius",
+    "talk_radius", "group_max_dist", "informer_danger_radius", "fire_vision", "fire_exit_radius",
+    "fire_danger_radius",
 }
 MIN_INT = {"n_agents": 1, "max_steps": 1, "group_size_min": 2, "group_size_max": 2}
 POSITIVE_KEYS = {"step_seconds", "smoke_dose_limit", "speed_max"}   # строго больше 0
@@ -245,6 +246,20 @@ ADVANCED_SECTIONS = [
         ("informer_empty_wait", "Доклад «пусто» через, с",
          ("Сколько секунд рядом никого не должно быть, чтобы информатор доложил по рации "
           "«у меня пусто». Когда доложат все, информаторы уходят.")),
+    ]),
+    ("Реакция на огонь", [
+        ("fire_vision", "Огонь видно на, клеток",
+         "Огонь видно дальше, чем людей и выходы. Дым сокращает это расстояние."),
+        ("fire_exit_radius", "Огонь у выхода ближе, клеток",
+         "Если увиденный огонь не дальше этого от выхода, выход считается опасным."),
+        ("exit_smoke_level", "Дым у выхода гуще (0–1)",
+         "Если в клетке выхода дым не меньше этого, выход считается опасным."),
+        ("fire_danger_radius", "Отходит от огня ближе, клеток",
+         "Если огонь ближе этого, человек отходит от него."),
+        ("k_fire", "Сила отхода от огня",
+         "Насколько человек избегает огня рядом. 0 – не избегает."),
+        ("panic_ignore_fire", "С какой паники не разбирает опасность (0–1)",
+         "Человек с такой паникой идёт к ближайшему выходу, даже если там огонь."),
     ]),
 ]
 ADVANCED_LABELS = {key: label for _, fields in ADVANCED_SECTIONS for key, label, _ in fields}

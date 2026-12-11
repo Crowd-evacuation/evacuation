@@ -429,6 +429,31 @@ class EvacuationModel:
                     break
         return visible
 
+    def visible_fire(self, cell, radius=None):
+        """Горящие клетки не дальше radius от cell, видные из неё без стен.
+
+        Огонь яркий, его видно дальше, чем людей и выходы: если radius не задан, берётся
+        fire_vision, сокращённый дымом в cell так же, как обзор человека
+        (fire_vision · (1 − smoke_vision_drop · smoke)). Перебираем только горящие клетки
+        в квадрате вокруг cell.
+
+        Returns:
+            список клеток (row, col), отсортированный по строкам и столбцам.
+        """
+        if radius is None:
+            drop = self.config["smoke_vision_drop"]
+            radius = self.config["fire_vision"] * (1 - drop * self.smoke_at(cell))
+        r0, c0 = cell
+        k = int(radius)
+        top, left = max(r0 - k, 0), max(c0 - k, 0)
+        window = self.fire[top:r0 + k + 1, left:c0 + k + 1]
+        seen = []
+        for dr, dc in np.argwhere(window):
+            target = (int(top + dr), int(left + dc))
+            if math.dist(cell, target) <= radius and self.line_of_sight(cell, target):
+                seen.append(target)
+        return seen
+
     def line_of_sight(self, a, b):
         """True, если на отрезке между клетками a и b нет стен."""
         steps = max(abs(a[0] - b[0]), abs(a[1] - b[1]))
@@ -566,9 +591,9 @@ class EvacuationModel:
 
     @staticmethod
     def _speed(agent):
-        """Текущая скорость агента: effective_speed() с учётом дыма и группы, если он есть.
+        """Текущая скорость агента: effective_speed() с учётом дыма и группы.
 
-        Пока агенты не умеют effective_speed(), берём обычную speed.
+        У тестовых агентов без effective_speed() берём обычную speed.
         """
         effective = getattr(agent, "effective_speed", None)
         return effective() if effective is not None else agent.speed
