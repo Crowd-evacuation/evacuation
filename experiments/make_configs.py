@@ -10,8 +10,8 @@
     knowledge — доля знающих все выходы, B закрыт;
     premove — время реакции выключено / включено;
     contagion — заразная паника, 200 и 400 агентов;
-    rumors — слухи, паникёры и виды лжи, B закрыт;
-    trust — доверие к слухам и доля скептиков при лжи, B закрыт;
+    rumors — слухи, паникёры и виды лжи, B закрыт, 400 человек;
+    trust — доверие к слухам и доля скептиков при лжи, B закрыт, 400 человек;
     groups — доля людей в группах и сколько группа ждёт отставших;
     fire — очаг у A, у B или посреди коридора.
 Имена вариантов в сериях подобраны так, чтобы по алфавиту шли в разумном порядке
@@ -43,6 +43,9 @@ CONTAGION = [0.0, 0.1, 0.2]
 RUMORS_ON = {"rumor_repeats": 3, "panic_contagion": 0.2}
 LIE_MODES = {"ex": ["exaggerate"], "deny": ["deny"], "both": ["exaggerate", "deny"]}
 LIARS = {**RUMORS_ON, "share_panickers": 0.2, "lie_modes": ["exaggerate", "deny"]}
+# при 200 людях паникёры не доходят до panic_lie_threshold даже с заразной паникой
+# (пробный прогон: лжи 0), при 400 доходят, поэтому серии rumors и trust — на 400
+LIARS_N_AGENTS = 400
 GROUP_SHARES = [0.2, 0.5]
 GROUP_WAITS = [10, 20, 30]
 # очаги пожара: у лестницы A, в холле у лестницы B, посреди коридора между ними
@@ -121,7 +124,8 @@ def write_new_series(main_exit: str) -> None:
 
     # слухи: 8 вариантов на механизм
     for mech in ("baseline", "informers"):
-        base = {"mechanism": mech, "n_agents": 200, **blocked, "panic_contagion": 0.2}
+        base = {"mechanism": mech, "n_agents": LIARS_N_AGENTS, **blocked,
+                "panic_contagion": 0.2}
         write(f"rumors_{mech}_off", {**base, "rumor_repeats": 0})
         write(f"rumors_{mech}_on", {**base, **RUMORS_ON, "share_panickers": 0.0})
         for share in (0.1, 0.2):
@@ -132,7 +136,7 @@ def write_new_series(main_exit: str) -> None:
 
     # доверие: 5 вариантов на механизм, слухи и лжецы включены
     for mech in ("informers", "guides"):
-        base = {"mechanism": mech, "n_agents": 200, **blocked, **LIARS}
+        base = {"mechanism": mech, "n_agents": LIARS_N_AGENTS, **blocked, **LIARS}
         for trust in (0.0, 0.5, 1.0):
             write(f"trust_{mech}_tr{pct(trust)}",
                   {**base, "trust_rumor": trust, "share_skeptics": 0.0})

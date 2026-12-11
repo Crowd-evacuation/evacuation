@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from evacuation import rumors
 from evacuation.agents import Evacuee
 from evacuation.config import load_config
 from evacuation.model import EvacuationModel
@@ -183,3 +184,84 @@ def test_full_run_ends_when_informers_are_out():
     assert model.step_count < config["max_steps"]
     assert not model.informers and not model.agents
     assert sum(a.is_informer for a in model.evacuated) == 2
+
+
+class Listener(Evacuee):
+    """Человек, который запоминает все услышанные сообщения (для проверки danger)."""
+
+    def receive(self, message):
+        self.heard = getattr(self, "heard", []) + [message]
+
+
+def test_informer_does_not_retreat_from_fire_behind_wall():
+    model = fire_room([[3, 12]], informer_empty_wait=60)
+    informer = model.informers[0]
+    model.add_fire((5, 12))                        # 2 клетки, но за стеной (4, 10..15)
+    informer.look_at_fire()
+    assert informer.known_fire == set()
+    assert not informer.retreat()
+    assert informer.pos == (3, 12)
+
+
+def test_informer_retreats_only_from_fire_it_has_seen():
+    model = fire_room([[6, 10]], informer_empty_wait=60)
+    informer = model.informers[0]
+    model.add_fire((6, 12))
+    assert not informer.retreat()                  # ещё не посмотрел — не знает
+    informer.look_at_fire()
+    assert (6, 12) in informer.known_fire
+    assert informer.retreat()
+
+
+def test_informer_tells_danger_to_people_and_by_radio():
+    model = fire_room([[3, 24], FAR], informer_empty_wait=60, informer_danger_radius=1)
+    near, far = model.informers
+    person = Listener(model, (3, 22), ["A"], speed=1.0, k_s=3.0, k_d=1.0, vision=5)
+    model.add_agent(person)
+    model.add_fire((5, 27))                        # 2,8 клетки до клетки выхода (3, 29)
+    near.step()
+    assert "A" in near.dangerous and near.knowledge["A"] == "danger"
+    assert far.knowledge["A"] == "danger"          # по рации
+    assert any(m.exit_id == "A" and m.status == "danger" for m in person.heard)
+
+
+def test_danger_is_not_undone_by_later_free():
+    model = fire_room([[3, 24], FAR], informer_empty_wait=60)
+    far = model.informers[1]
+    far.hear("A", "danger")
+    far.hear("A", "free")                          # кто-то, кто огня не видел
+    assert far.knowledge["A"] == "danger"
+
+
+def test_blocked_is_more_important_than_danger():
+    model = fire_room([[3, 24]], informer_empty_wait=60, informer_danger_radius=1)
+    informer = model.informers[0]
+    model.block_exit("A")
+    model.add_fire((5, 27))
+    informer.step()
+    assert "A" in informer.dangerous
+    assert informer.knowledge["A"] == "blocked"
+
+
+def test_thick_smoke_at_exit_makes_it_dangerous():
+    model = fire_room([[3, 24]], informer_empty_wait=60)
+    informer = model.informers[0]
+    model.smoke[3, 29] = 0.8                       # клетка выхода A, видна информатору
+    informer.step()
+    assert informer.knowledge["A"] == "danger"
+
+
+def test_far_fire_does_not_make_exit_dangerous():
+    model = fire_room([[3, 24]], informer_empty_wait=60, informer_danger_radius=1)
+    informer = model.informers[0]
+    model.add_fire((8, 20))                        # видно, но далеко от обоих выходов
+    informer.step()
+    assert (8, 20) in informer.known_fire
+    assert not informer.dangerous
+
+
+def test_danger_is_not_spread_by_rumors():
+    model = fire_room([[3, 24]])
+    agent = add(model, (5, 5))
+    rumors.note_news(agent, "A", "danger")
+    assert rumors.state(agent).news == {}
