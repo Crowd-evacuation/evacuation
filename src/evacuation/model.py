@@ -13,7 +13,7 @@ import numpy as np
 from evacuation import fire
 from evacuation.agents import Evacuee
 from evacuation.fields import static_field, update_trails
-from evacuation.floorplan import load_map, validate_map
+from evacuation.floorplan import edit_walls, load_map, validate_map
 from evacuation.guide import Guide
 from evacuation.informer import Informer
 from evacuation.messages import BLOCKED, CROWDED, RUMOR
@@ -46,18 +46,22 @@ def resolve_path(path):
 class EvacuationModel:
     """Модель эвакуации: сетка, выходы, поля, агенты и шаг симуляции."""
 
-    def __init__(self, config, populate=True):
+    def __init__(self, config, populate=True, walls=None):
         """Создать модель по словарю конфигурации (см. configs/base.yaml).
 
         Args:
             config: словарь параметров.
             populate: расставить n_agents агентов сразу (False удобно для тестов).
+            walls: правки стен со страницы, список (wall, клетки): wall=True — поставить,
+                False — убрать. Применяются к карте до расстановки людей и информаторов.
         """
         self.config = config
         self.rng = np.random.default_rng(config.get("seed"))
 
         self.grid, self.exits = load_map(resolve_path(config["map"]))
         validate_map(self.grid, self.exits)
+        for wall, cells in walls or ():
+            self.grid, _ = edit_walls(self.grid, self.exits, cells, wall)
         # обратный словарь: клетка -> id выхода
         self.exit_of_cell = {cell: e for e, cells in self.exits.items() for cell in cells}
 
@@ -429,6 +433,31 @@ class EvacuationModel:
                     break
         return visible
 
+    def visible_fire(self, cell, radius=None):
+        """Горящие клетки не дальше radius от cell, видные из неё без стен.
+
+        Огонь яркий, его видно дальше, чем людей и выходы: если radius не задан, берётся
+        fire_vision, сокращённый дымом в cell так же, как обзор человека
+        (fire_vision · (1 − smoke_vision_drop · smoke)). Перебираем только горящие клетки
+        в квадрате вокруг cell.
+
+        Returns:
+            список клеток (row, col), отсортированный по строкам и столбцам.
+        """
+        if radius is None:
+            drop = self.config["smoke_vision_drop"]
+            radius = self.config["fire_vision"] * (1 - drop * self.smoke_at(cell))
+        r0, c0 = cell
+        k = int(radius)
+        top, left = max(r0 - k, 0), max(c0 - k, 0)
+        window = self.fire[top:r0 + k + 1, left:c0 + k + 1]
+        seen = []
+        for dr, dc in np.argwhere(window):
+            target = (int(top + dr), int(left + dc))
+            if math.dist(cell, target) <= radius and self.line_of_sight(cell, target):
+                seen.append(target)
+        return seen
+
     def line_of_sight(self, a, b):
         """True, если на отрезке между клетками a и b нет стен."""
         steps = max(abs(a[0] - b[0]), abs(a[1] - b[1]))
@@ -509,6 +538,67 @@ class EvacuationModel:
         ids = ", ".join(str(x.id) for x in self.informers) or "никого"
         raise ValueError(f"Нет информатора номер {informer_id} на посту, на постах: {ids}")
 
+    def add_wall(self, cells):
+        """Поставить стену в клетках cells во время прогона (например, отрезок со страницы).
+
+        Стена ставится только на пол: не на выход, не на человека, проводника или информатора,
+        не в огонь; где стена уже есть, клетка пропускается. Если после правки какой-то выход
+        отрезан или часть пола недостижима (например, люди заперты в комнате), правка не
+        применяется целиком.
+
+        Returns:
+            клетки, где появилась стена.
+
+        Raises:
+            ValueError: если правка недопустима; карта тогда не меняется.
+        """
+        cells = [(int(r), int(c)) for r, c in cells]
+        taken = {agent.pos for agent in self.agents} | {i.pos for i in self.informers}
+        for cell in cells:
+            if not self.in_bounds(cell) or self.grid[cell] == 1:
+                continue   # вне карты — ошибку даст edit_walls, стену пропускаем
+            if cell in taken:
+                raise ValueError(f"Нельзя поставить стену на человека или информатора: {cell}")
+            if self.fire[cell]:
+                raise ValueError(f"Нельзя поставить стену в огонь: клетка {cell}")
+        grid, changed = edit_walls(self.grid, self.exits, cells, wall=True)
+        self._set_grid(grid, changed)
+        return changed
+
+    def remove_wall(self, cells):
+        """Убрать стену в клетках cells во время прогона; клетки пола пропускаются.
+
+        Крайние клетки карты убрать нельзя. Если после правки появились клетки пола, от
+        которых не дойти до выхода (например, убрана одна клетка внутри толстой стены),
+        правка не применяется.
+
+        Returns:
+            клетки, где стены больше нет.
+
+        Raises:
+            ValueError: если правка недопустима; карта тогда не меняется.
+        """
+        grid, changed = edit_walls(self.grid, self.exits, cells, wall=False)
+        self._set_grid(grid, changed)
+        return changed
+
+    def _set_grid(self, grid, changed):
+        """Заменить карту после правки стен и пересчитать всё, что от неё зависит.
+
+        В новых стенах обнуляются следы и дым, источники дыма там пропадают. Статические поля
+        и расстояние до огня пересчитываются так же, как после изменения огня. Видимость
+        (line_of_sight) и соседи считаются по self.grid каждый раз, их пересчитывать не надо.
+        """
+        if not changed:
+            return
+        self.grid = grid
+        walls = grid == 1
+        self.trails[walls] = 0.0
+        self.smoke[walls] = 0.0
+        self.smoke_sources = {cell for cell in self.smoke_sources if grid[cell] == 0}
+        self.fire_changed = True
+        fire.update_fields(self)
+
     def _check_exit(self, exit_id):
         """Ошибка, если такого выхода на карте нет."""
         if exit_id not in self.exits:
@@ -566,9 +656,9 @@ class EvacuationModel:
 
     @staticmethod
     def _speed(agent):
-        """Текущая скорость агента: effective_speed() с учётом дыма и группы, если он есть.
+        """Текущая скорость агента: effective_speed() с учётом дыма и группы.
 
-        Пока агенты не умеют effective_speed(), берём обычную speed.
+        У тестовых агентов без effective_speed() берём обычную speed.
         """
         effective = getattr(agent, "effective_speed", None)
         return effective() if effective is not None else agent.speed

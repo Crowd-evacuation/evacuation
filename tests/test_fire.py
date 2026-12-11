@@ -183,3 +183,31 @@ def test_burned_exit_keeps_field_until_people_see_it():
     assert model.distance_to_exit((5, 2), "A") < np.inf   # идёт к A, как к закрытому выходу
     for _ in range(5):
         model.step()
+
+
+# видимость огня (model.visible_fire)
+
+def test_visible_fire_in_radius():
+    model = EvacuationModel(make_config(fire_spread_prob=0.0), populate=False)
+    model.add_fire((5, 10))
+    model.add_fire((5, 27))
+    assert model.visible_fire((5, 5), 6) == [(5, 10)]   # дальний очаг за радиусом
+    assert model.visible_fire((5, 5), 30) == [(5, 10), (5, 27)]
+    assert model.visible_fire((5, 5)) == [(5, 10)]   # без radius — fire_vision = 15
+
+
+def test_fire_behind_wall_is_not_visible():
+    model = EvacuationModel(make_config(fire_spread_prob=0.0), populate=False)
+    model.add_fire((5, 12))   # прямо под стеной в ряду 4 (столбцы 10-15)
+    assert model.visible_fire((3, 12), 5) == []   # по прямой 2 клетки, но через стену
+    assert model.visible_fire((5, 17), 5) == [(5, 12)]
+
+
+def test_smoke_shortens_fire_vision():
+    model = EvacuationModel(make_config(fire_spread_prob=0.0, smoke_vision_drop=0.8),
+                            populate=False)
+    model.add_fire((5, 20))
+    assert model.visible_fire((5, 5)) == [(5, 20)]   # 15 клеток, fire_vision = 15
+    model.smoke[5, 5] = 0.5   # обзор 15 · (1 − 0,8 · 0,5) = 9 клеток
+    assert model.visible_fire((5, 5)) == []
+    assert model.visible_fire((5, 5), 15) == [(5, 20)]   # заданный radius дым не сокращает

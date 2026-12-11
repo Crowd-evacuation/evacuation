@@ -239,3 +239,61 @@ def test_base_config_mechanism_sets_placements():
     assert informers.placements["informer_positions"]
     guides = Session("configs/experiments/blocked_guides_200.yaml")
     assert guides.config()["mechanism"] == "guides"
+
+
+# стены на странице
+
+def test_line_cells_goes_by_steps():
+    assert webapp.line_cells((1, 1), (1, 4)) == [(1, 1), (1, 2), (1, 3), (1, 4)]
+    assert webapp.line_cells((1, 1), (3, 3)) == [(1, 1), (2, 2), (3, 3)]
+    assert webapp.line_cells((2, 2), (2, 2)) == [(2, 2)]
+
+
+def test_setup_wall_by_two_clicks_is_kept_on_start_and_restart():
+    session = Session(BASE)
+    session.click_setup((1, 20), "wall_add")   # начало
+    assert session.wall_start == ("wall_add", (1, 20)) and session.preview.grid[1, 20] == 0
+    session.click_setup((7, 20), "wall_add")   # конец
+    assert session.wall_start is None and not session.error
+    assert (session.preview.grid[1:8, 20] == 1).all()
+    session.apply_form({"n_agents": 20})
+    assert session.start()
+    assert (session.model.grid[1:8, 20] == 1).all()
+    session.restart()
+    assert (session.model.grid[1:8, 20] == 1).all()
+    session.to_setup()
+    assert session.walls and (session.preview.grid[1:8, 20] == 1).all()
+
+
+def test_setup_wall_removal_and_errors():
+    session = Session(BASE)
+    session.click_setup((4, 10), "wall_remove")
+    session.click_setup((4, 15), "wall_remove")
+    assert (session.preview.grid[4, 10:16] == 0).all()
+    session.click_setup((5, 5), "informer")
+    session.click_setup((5, 3), "wall_add")
+    session.click_setup((5, 7), "wall_add")   # через информатора
+    assert session.error and session.preview.grid[5, 4] == 0
+    session.clear_flash()
+    session.click_setup((1, 20), "wall_add")
+    session.click_setup((8, 20), "wall_add")   # запирает левую часть комнаты
+    assert session.error and session.preview.grid[1, 20] == 0
+    assert len(session.walls) == 1   # в правках только удалённая перегородка
+
+
+def test_run_wall_click_and_errors():
+    session = Session(BASE)
+    session.apply_form({"n_agents": 1})
+    session.start()
+    model = session.model
+    session.click_run((1, 25), "wall_add")
+    session.click_run((3, 25), "wall_add")
+    assert (model.grid[1:4, 25] == 1).all()
+    session.click_run((0, 5), "wall_remove")
+    session.click_run((0, 6), "wall_remove")   # внешняя стена
+    assert session.error and model.grid[0, 5] == 1
+    session.click_run((5, 5), "wall_add")
+    session.click_run((5, 5), "fire")   # другое действие сбрасывает начало стены
+    assert session.wall_start is None
+    session.to_setup()
+    assert not session.walls   # стены из прогона в подготовку не переносятся

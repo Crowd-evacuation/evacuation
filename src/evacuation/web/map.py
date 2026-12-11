@@ -7,7 +7,8 @@
     дым и огонь      поверх плана и слоя;
     люди             точки Scattergl, цвет по панике (шкала в легенде страницы);
     проводники       бирюзовые точки;
-    информаторы      фиолетовые, крупнее, с обводкой.
+    информаторы      фиолетовые, крупнее, с обводкой;
+    начало стены     крестик после первого клика «поставить / убрать стену».
 
 Точки Scattergl рисуются в WebGL поверх всех тепловых карт, поэтому люди всегда видны,
 даже в дыму. Ось y перевёрнута: клетка (row, col) рисуется в точке x = col, y = row.
@@ -24,6 +25,7 @@ GUIDE_COLOR = "#06d6c7"   # яркий бирюзовый
 INFORMER_COLOR = "#7b2cbf"
 FIRE_COLOR = "#ff6a00"
 SMOKE_COLOR = "#555555"   # источник дыма в подготовке и в легенде
+WALL_START_COLOR = "#f59e0b"   # начало стены после первого клика
 
 # план: 0 пол, 1 стена, 2 открытый выход, 3 закрытый выход
 FLOOR_COLOR = "#fbfbfc"
@@ -111,7 +113,8 @@ def _cells_xy(cells):
     return [c for _, c in cells], [r for r, _ in cells]
 
 
-def build_figure(model, layer="none", recorder=None, selected=None, setup=None):
+def build_figure(model, layer="none", recorder=None, selected=None, setup=None,
+                 wall_start=None):
     """Собрать фигуру карты.
 
     Args:
@@ -122,6 +125,7 @@ def build_figure(model, layer="none", recorder=None, selected=None, setup=None):
         setup: в режиме подготовки словарь расстановки {informer_positions, block_exit,
             fire, smoke_sources}; тогда огонь, дым, информаторы и закрытые выходы берутся
             из него, а не из модели.
+        wall_start: клетка, где начата стена (после первого клика), или None.
     """
     import plotly.graph_objects as go
 
@@ -153,6 +157,13 @@ def build_figure(model, layer="none", recorder=None, selected=None, setup=None):
         _add_agents(traces, go, model, selected)
     else:
         _add_setup_marks(traces, go, setup)
+    if wall_start is not None:
+        traces.append(go.Scattergl(
+            x=[wall_start[1]], y=[wall_start[0]], mode="markers", name="начало стены",
+            hovertemplate="начало стены<extra></extra>",
+            marker={"size": 14, "color": WALL_START_COLOR, "symbol": "x",
+                    "line": {"width": 1, "color": "#ffffff"}},
+        ))
 
     fig = go.Figure(traces)
     r0, r1, c0, c1 = view_box(model)
