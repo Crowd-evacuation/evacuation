@@ -66,3 +66,9 @@ def test_message_tells_about_unknown_exit():
 def test_unknown_status_raises():
     with pytest.raises(ValueError):
         Message("exit_status", "A", "burning", 0, 0)
+
+
+def test_danger_status_and_priority():
+    from evacuation.messages import PRIORITY
+    assert Message("exit_status", "A", "danger", 0, 0).status == "danger"
+    assert PRIORITY == ("blocked", "danger", "crowded", "free")
