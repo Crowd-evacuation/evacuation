@@ -1,6 +1,6 @@
 extends: ../frkt.yaml
 mechanism: guides
-n_agents: 200
+n_agents: 400
 block_exit: {exit: B, at_step: 0}
 rumor_repeats: 3
 panic_contagion: 0.2

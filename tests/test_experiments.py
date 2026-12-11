@@ -26,6 +26,9 @@ def test_make_configs_writes_every_series(tmp_path, monkeypatch):
     rumors = yaml.safe_load((tmp_path / "rumors_informers_p010_ex.yaml").read_text("utf-8"))
     assert rumors["share_panickers"] == 0.1 and rumors["lie_modes"] == ["exaggerate"]
     assert rumors["panic_contagion"] == 0.2 and rumors["block_exit"]["exit"] == "B"
+    assert rumors["n_agents"] == 400
+    trust = yaml.safe_load((tmp_path / "trust_guides_sk050.yaml").read_text("utf-8"))
+    assert trust["n_agents"] == 400 and trust["share_skeptics"] == 0.5
     coord = yaml.safe_load((tmp_path / "coord_informers_2.yaml").read_text("utf-8"))
     frkt = yaml.safe_load((ROOT / "configs" / "frkt.yaml").read_text("utf-8"))
     assert coord["informer_positions"] == frkt["informer_candidates"][:2]
