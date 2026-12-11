@@ -70,6 +70,8 @@ def note_news(agent, exit_id, status):
     незачем. Если та же новость уже есть, её счётчики не сбрасываются, иначе агент,
     которому повторяют одно и то же, пересказывал бы бесконечно.
     """
+    if status not in (BLOCKED, FREE):
+        return   # слухами расходится только «закрыт» и «открыт», не толпа и не огонь
     news = state(agent).news
     if (exit_id, status) in news:
         return
