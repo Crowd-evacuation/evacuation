@@ -116,7 +116,7 @@ def test_prev_panic_is_panic_at_start_of_step(monkeypatch):
     assert seen == [0.4]
 
 
-def test_effective_speed_is_used_when_agent_has_it():
+def test_model_moves_agent_with_effective_speed():
     class Frozen(Evacuee):
         def effective_speed(self):
             return 0.0
