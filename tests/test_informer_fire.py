@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from evacuation.agents import Evacuee
@@ -36,24 +35,6 @@ def person(model, pos):
                     vision=cfg["vision"])
     model.add_agent(agent)
     return agent
-
-
-def test_distance_to_fire():
-    model = informer_room()
-    assert model.distance_to_fire((5, 10)) == np.inf   # огня нет
-    model.add_fire((5, 14))
-    model.step()
-    assert model.distance_to_fire((5, 14)) == 0
-    assert model.distance_to_fire((5, 10)) == pytest.approx(4)
-    assert model.distance_to_fire((8, 14)) == pytest.approx(3)
-
-
-def test_distance_to_fire_goes_around_walls():
-    model = informer_room()
-    model.add_fire((5, 12))   # прямо под стеной в ряду 4 (столбцы 10-15)
-    model.step()
-    # по прямой 2 клетки, но через стену нельзя, приходится обходить её край
-    assert model.distance_to_fire((3, 12)) > 2
 
 
 def test_evacuate_informer_becomes_guide():

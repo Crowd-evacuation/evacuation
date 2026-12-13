@@ -86,7 +86,6 @@ class EvacuationModel:
         self.smoke = np.zeros(self.grid.shape)
         self.smoke_sources = set()   # клетки, где дым идёт без огня
         self.fire_changed = False    # огонь изменился, статические поля надо пересчитать
-        self.fire_distance = np.full(self.grid.shape, np.inf)   # расстояние до огня по полу
 
         main_exit = config.get("main_exit")
         if main_exit is not None and main_exit not in self.exits:
@@ -385,10 +384,6 @@ class EvacuationModel:
         if self.exit_of_cell.get(cell) in self.blocked:
             return False
         return cell not in self.occupied
-
-    def distance_to_fire(self, cell):
-        """Расстояние по полу от клетки до ближайшей горящей клетки; inf, если огня нет."""
-        return float(self.fire_distance[cell])
 
     def smoke_at(self, cell):
         """Сколько дыма в клетке, от 0 до 1."""
