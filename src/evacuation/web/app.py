@@ -31,6 +31,7 @@ from pathlib import Path
 
 import yaml
 
+from evacuation.agents import Evacuee
 from evacuation.config import load_config
 from evacuation.metrics import MetricsRecorder
 from evacuation.model import (
@@ -776,8 +777,8 @@ class Session:
         if self.model is None or self.selected_id is None:
             return None
         model = self.model
-        # у информаторов-жертв свои номера, их в поиск не берём
-        people = [v for v in model.victims if not v.is_informer]
+        # информаторы-жертвы не люди и у них свои номера; проводник из информатора — человек
+        people = [v for v in model.victims if isinstance(v, Evacuee)]
         for agent in model.agents + model.evacuated + people:
             if agent.id == self.selected_id:
                 return agent
@@ -794,9 +795,7 @@ class Session:
         return webmap.build_figure(self.preview, setup=self.placements, wall_start=wall_start)
 
 
-# панель и инспектор
-
-
+# полоса с числами и карточка человека
 
 def stat(html, value, label, extra=None):
     """Плитка с числом и подписью (классы stat, value, label из assets/style.css)."""
@@ -804,8 +803,6 @@ def stat(html, value, label, extra=None):
     if extra is not None:
         children.append(extra)
     return html.Div(children, className="stat")
-
-
 
 
 def setup_panel(session, html):

@@ -123,7 +123,7 @@ class EvacuationModel:
         return list(events)
 
     def _parse_cell_events(self, value, name):
-        """Привести fire или smoke_sources из конфига к списку {cell, at_step}, проверить клетки."""
+        """Привести fire или smoke_sources к списку {cell, at_step} и проверить клетки."""
         if not value:
             return []
         events = value if isinstance(value, list) else [value]
@@ -332,7 +332,6 @@ class EvacuationModel:
         guide.is_informer = True
         guide.informer_id = informer.id
         guide.smoke_dose = informer.smoke_dose
-        guide.prev_panic = 0.0
         for exit_id, status in informer.knowledge.items():
             if status == BLOCKED:
                 guide.known_blocked.add(exit_id)
@@ -590,8 +589,8 @@ class EvacuationModel:
         """Заменить карту после правки стен и пересчитать всё, что от неё зависит.
 
         В новых стенах обнуляются следы и дым, источники дыма там пропадают. Статические поля
-        и расстояние до огня пересчитываются так же, как после изменения огня. Видимость
-        (line_of_sight) и соседи считаются по self.grid каждый раз, их пересчитывать не надо.
+        пересчитываются так же, как после изменения огня. Видимость (line_of_sight) и соседи
+        считаются по self.grid каждый раз, их пересчитывать не надо.
         """
         if not changed:
             return
@@ -640,7 +639,8 @@ class EvacuationModel:
         # все выбирают клетку одновременно, по состоянию на начало шага
         wishes = {}
         for agent in self.agents:
-            if self.rng.random() >= self._speed(agent):
+            # скорость с учётом дыма и группы
+            if self.rng.random() >= agent.effective_speed():
                 continue  # медленный агент пропускает такт
             cell = agent.choose_cell()
             if cell != agent.pos:
@@ -657,15 +657,6 @@ class EvacuationModel:
         fire.hurt_people(self)
 
         self._remove_evacuated()
-
-    @staticmethod
-    def _speed(agent):
-        """Текущая скорость агента: effective_speed() с учётом дыма и группы.
-
-        У тестовых агентов без effective_speed() берём обычную speed.
-        """
-        effective = getattr(agent, "effective_speed", None)
-        return effective() if effective is not None else agent.speed
 
     def _resolve_conflicts(self, wishes):
         """Передвинуть агентов; при споре за клетку с вероятностью mu не идёт никто.
@@ -701,8 +692,8 @@ class EvacuationModel:
         """True, если в здании никого не осталось или достигнут max_steps.
 
         Никого — это ни людей и проводников (вышли или стали жертвами), ни информаторов на
-        постах, которые умеют уходить (can_leave = True). Информаторов без can_leave не ждём,
-        иначе прогон шёл бы до max_steps, пока уход информаторов не написан.
+        постах, которые умеют уходить (can_leave = True). Информатора без can_leave (например,
+        тестового) модель не ждёт, иначе прогон с ним шёл бы до max_steps.
         """
         if self.step_count >= self.config["max_steps"]:
             return True

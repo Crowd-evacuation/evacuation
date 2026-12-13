@@ -185,3 +185,20 @@ def test_guides_replace_share_of_agents():
 def test_unknown_mechanism_raises():
     with pytest.raises(ValueError):
         EvacuationModel(make_config(mechanism="magic"), populate=False)
+
+
+def test_no_diagonal_step_past_wall_corner():
+    model = EvacuationModel(make_config(), populate=False)
+    # в ряду 4 стена в столбцах 10-15; шаг (3, 10) -> (4, 9) срезал бы её угол (4, 10)
+    assert (4, 9) not in model.neighbors((3, 10))
+    assert (4, 9) not in model.neighbors((5, 10))
+    assert (3, 10) in model.neighbors((3, 9)) and (4, 9) in model.neighbors((3, 9))
+    assert (4, 10) in model.neighbors((3, 10))   # клетка стены остаётся в списке
+    assert len(model.neighbors((6, 20))) == 8    # в открытом месте все 8 соседей
+
+
+def test_no_step_through_diagonal_wall():
+    model = EvacuationModel(make_config(), populate=False)
+    model.grid[2, 3] = model.grid[3, 2] = 1   # стена наискосок: клетки касаются углами
+    assert (3, 3) not in model.neighbors((2, 2))
+    assert (2, 2) not in model.neighbors((3, 3))
