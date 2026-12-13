@@ -7,7 +7,7 @@ mechanism: baseline        # baseline | informers | guides | combined (инфо�
 # доли и число координаторов
 share_guides: 0.05
 informer_positions: []     # клетки [row, col] информаторов, свои для каждой карты
-known_exits_share: 0.3     # доля людей, знающих все выходы
+known_exits_share: 0.65    # доля людей, знающих все выходы
 main_exit: A               # выход, который знают все остальные (null = случайный)
 speed_min: 0.7             # минимальная скорость (вероятность шагнуть на такте)
 speed_max: 1.0             # максимальная скорость
@@ -46,9 +46,10 @@ max_steps: 3000
 # точки-кандидаты для информаторов, упорядоченные по важности (свои для каждой карты)
 informer_candidates: []
 
-# время реакции (с); premove_max: 0 = все идут сразу
+# время реакции (с); premove_max: 0 = все идут сразу (в frkt.yaml 10–60 с)
 premove_min: 0
 premove_max: 0
+guide_start: 0                 # с: когда трогаются проводники (в frkt.yaml 30)
 premove_min_reaction: 1.0      # меньше этого ожидание не сокращается
 premove_factor_informer: 0.2   # за каждое новое сообщение информатора
 premove_factor_guide: 0.9      # за каждый шаг, пока виден проводник
@@ -59,7 +60,7 @@ premove_social: 3
 premove_notice_radius: 8       # клеток
 
 # заразная паника; 0 = выключена
-panic_contagion: 0.0
+panic_contagion: 0.0           # в frkt.yaml 0.2
 panic_level: 0.5               # с какого уровня человек считается паникующим (метрика)
 
 # пожар и дым
@@ -77,13 +78,13 @@ smoke_dose_limit: 30.0         # сумма дыма по шагам, после
 
 # убеждения и доверие
 trust_informer: 1.0
-trust_rumor: 0.5
+trust_rumor: 0.8
 trust_group: 1.0
 share_skeptics: 0.0            # доля скептиков
 skeptic_trust: 0.0             # во сколько раз скептик меньше верит информаторам и слухам
 belief_decay: 0.0
 
-# слухи; rumor_repeats: 0 = выключены
+# слухи; rumor_repeats: 0 = выключены (в frkt.yaml 3)
 rumor_repeats: 0               # сколько раз пересказать одну новость
 rumor_cooldown: 3              # с между пересказами одной новости
 talk_radius: 2                 # клеток
@@ -98,18 +99,18 @@ share_in_groups: 0.0
 group_size_min: 2
 group_size_max: 4
 group_max_dist: 3              # клеток, дальше — группа «растянулась»
-group_max_wait: 20             # с, дольше не ждёт
+group_max_wait: 15             # с, дольше не ждёт
 k_group: 1.0
 
 # информаторы при пожаре и их уход
 informer_danger_radius: 5     # клеток: огонь ближе — информатор отступает
-informer_smoke_level: 0.5     # дым в его клетке гуще — тоже отступает
+informer_smoke_level: 0.4     # дым в его клетке гуще — тоже отступает
 informer_empty_wait: 60       # с без людей рядом, чтобы доложить «у меня пусто»
 
 # реакция на огонь (есть всегда, без огня ни на что не влияет)
 fire_vision: 15                # клеток: огонь видно дальше, чем людей и выходы
 fire_exit_radius: 3            # клеток: огонь не дальше этого от клетки выхода — выход опасный
 exit_smoke_level: 0.7          # дым в клетке выхода не меньше этого — выход опасный
-fire_danger_radius: 3          # клеток: огонь ближе — человек отходит
+fire_danger_radius: 2          # клеток: огонь ближе — человек отходит
 k_fire: 2.0                    # насколько человек отходит от огня
 panic_ignore_fire: 0.8         # с этой паники человек не разбирает, опасен ли выход

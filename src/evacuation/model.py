@@ -79,6 +79,7 @@ class EvacuationModel:
         self.messages_sent = 0    # обращения информаторов к людям
         self.rumors_sent = 0      # пересказы слухов людьми
         self.lies_sent = 0        # пересказы, не совпавшие с реальным состоянием выхода
+        self.radio_sent = 0       # сообщения информаторов друг другу по рации
         self.next_agent_id = 0
 
         # пожар и дым: сами огонь и дым считает fire.py
@@ -86,7 +87,6 @@ class EvacuationModel:
         self.smoke = np.zeros(self.grid.shape)
         self.smoke_sources = set()   # клетки, где дым идёт без огня
         self.fire_changed = False    # огонь изменился, статические поля надо пересчитать
-        self.fire_distance = np.full(self.grid.shape, np.inf)   # расстояние до огня по полу
 
         main_exit = config.get("main_exit")
         if main_exit is not None and main_exit not in self.exits:
@@ -283,9 +283,12 @@ class EvacuationModel:
         """Сделать проводниками долю share_guides людей (не меньше одного).
 
         Проводник знает все выходы, остальные параметры берёт от человека, которого заменяет.
-        Проводник выходит сразу, и если он попал в группу, вся группа выходит вместе с ним.
+        Проводник обучен и трогается ровно через guide_start секунд; если он попал в группу,
+        вся группа трогается вместе с ним.
         """
-        n = max(1, round(self.config["share_guides"] * len(self.agents)))
+        cfg = self.config
+        start = round(cfg["guide_start"] / cfg["step_seconds"])
+        n = max(1, round(cfg["share_guides"] * len(self.agents)))
         exit_ids = sorted(self.exits)
         for i in self.rng.choice(len(self.agents), size=n, replace=False):
             old = self.agents[i]
@@ -294,13 +297,13 @@ class EvacuationModel:
             guide.id = old.id   # проводник занимает место человека и его номер
             for name, value in AGENT_DEFAULTS.items():
                 setattr(guide, name, value)   # не паникёр и не скептик, доза дыма 0
-            guide.start_step = 0   # проводник обучен и выходит сразу
+            guide.start_step = start   # проводник обучен: трогается через guide_start
             guide.group_id = old.group_id
             if old.group_id is not None:
                 group = self.groups[old.group_id]
                 group[group.index(old)] = guide
                 for member in group:
-                    member.start_step = 0   # группа трогается вместе с проводником
+                    member.start_step = start   # группа трогается вместе с проводником
             self.agents[i] = guide
             self.occupied[guide.pos] = guide
 
@@ -308,8 +311,9 @@ class EvacuationModel:
         """Информатор уходит с поста и становится проводником.
 
         Проводник встаёт в клетку информатора, а если она занята, в ближайшую свободную. Он
-        знает все выходы, а закрытые и переполненные выходы берёт из знаний информатора.
-        Скорость speed_max (информатор обучен), доза дыма переходит от информатора.
+        знает все выходы, а закрытые, переполненные и опасные выходы берёт из знаний
+        информатора, как и огонь, который информатор видел. Уходит сразу, скорость speed_max
+        (информатор обучен), доза дыма переходит от информатора.
 
         Returns:
             нового проводника или None, если рядом нет ни одной свободной клетки (тогда
@@ -334,6 +338,10 @@ class EvacuationModel:
                 guide.known_blocked.add(exit_id)
             elif status == CROWDED:
                 guide.known_crowded.add(exit_id)
+        # опасные выходы информатор помнит и тогда, когда главный статус выхода «закрыт»
+        guide.known_dangerous |= informer.dangerous
+        if informer.known_fire:
+            guide.add_fire(set(informer.known_fire))
         guide.decide()   # цель нужна уже на этом шаге
         self.informers.remove(informer)
         return guide
@@ -377,10 +385,6 @@ class EvacuationModel:
         if self.exit_of_cell.get(cell) in self.blocked:
             return False
         return cell not in self.occupied
-
-    def distance_to_fire(self, cell):
-        """Расстояние по полу от клетки до ближайшей горящей клетки; inf, если огня нет."""
-        return float(self.fire_distance[cell])
 
     def smoke_at(self, cell):
         """Сколько дыма в клетке, от 0 до 1."""

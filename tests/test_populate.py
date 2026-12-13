@@ -82,12 +82,25 @@ def test_guide_takes_place_in_group():
     model = EvacuationModel(make_config(n_agents=60, share_in_groups=1.0, mechanism="guides",
                                         share_guides=0.5, premove_max=60))
     guides = [a for a in model.agents if isinstance(a, Guide)]
-    assert all(g.start_step == 0 for g in guides)
+    assert all(g.start_step == 0 for g in guides)   # guide_start: 0 в base.yaml
     for members in model.groups.values():
         assert all(m in model.agents for m in members)   # заменённых людей в группах нет
         if any(isinstance(m, Guide) for m in members):
             assert all(m.start_step == 0 for m in members)   # группа выходит с проводником
     assert any(g.group_id is not None for g in guides)
+
+
+def test_guides_start_after_guide_start():
+    model = EvacuationModel(make_config(n_agents=60, share_in_groups=0.5, mechanism="guides",
+                                        share_guides=0.2, premove_min=10, premove_max=60,
+                                        guide_start=30))
+    start = round(30 / 0.3)
+    guides = [a for a in model.agents if isinstance(a, Guide)]
+    assert guides and all(g.start_step == start for g in guides)
+    in_group = [g for g in guides if g.group_id is not None]
+    assert in_group   # хотя бы один проводник в группе
+    for guide in in_group:
+        assert all(m.start_step == start for m in model.groups[guide.group_id])
 
 
 def test_combined_mechanism_has_informers_and_guides():

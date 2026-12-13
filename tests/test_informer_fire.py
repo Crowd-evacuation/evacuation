@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from evacuation.agents import Evacuee
@@ -38,24 +37,6 @@ def person(model, pos):
     return agent
 
 
-def test_distance_to_fire():
-    model = informer_room()
-    assert model.distance_to_fire((5, 10)) == np.inf   # огня нет
-    model.add_fire((5, 14))
-    model.step()
-    assert model.distance_to_fire((5, 14)) == 0
-    assert model.distance_to_fire((5, 10)) == pytest.approx(4)
-    assert model.distance_to_fire((8, 14)) == pytest.approx(3)
-
-
-def test_distance_to_fire_goes_around_walls():
-    model = informer_room()
-    model.add_fire((5, 12))   # прямо под стеной в ряду 4 (столбцы 10-15)
-    model.step()
-    # по прямой 2 клетки, но через стену нельзя, приходится обходить её край
-    assert model.distance_to_fire((3, 12)) > 2
-
-
 def test_evacuate_informer_becomes_guide():
     model = informer_room(block_exit={"exit": "A", "at_step": 0})
     informer = model.informers[0]
@@ -68,6 +49,18 @@ def test_evacuate_informer_becomes_guide():
     assert guide.known_exits == {"A", "B"} and "A" in guide.known_blocked
     assert guide.target_exit == "B"   # цель выбрана сразу
     assert guide.smoke_dose == 4.0 and guide.informer_id == informer.id
+
+
+def test_guide_from_informer_keeps_fire_and_dangerous_exits():
+    model = informer_room(positions=([3, 20],))
+    informer = model.informers[0]
+    model.add_fire((3, 27))   # в 2 клетках от выхода A, информатор видит его по прямой
+    informer.step()
+    assert informer.dangerous == {"A"} and informer.known_fire
+    guide = model.evacuate_informer(informer)
+    assert guide.known_fire == informer.known_fire
+    assert "A" in guide.known_dangerous
+    assert guide.target_exit == "B"   # к опасному выходу не идёт
 
 
 def test_evacuate_informer_from_occupied_cell():

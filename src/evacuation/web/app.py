@@ -18,13 +18,11 @@
 Правки стен из подготовки хранит Session.walls и передаёт модели при каждом запуске; в файл
 они не сохраняются.
 
-Полоса с числами (panels.py, участник 3) и карточка человека (inspector.py, участник 2)
-подключаются, если их файлы есть; пока их нет, страница показывает простую замену.
+В режиме прогона полосу с числами рисует panels.py (участник 3), карточку человека —
+inspector.py (участник 2); в режиме подготовки полоса показывает расстановку.
 """
 
 import argparse
-import importlib
-import importlib.util
 import os
 import re
 import threading
@@ -147,6 +145,8 @@ ADVANCED_SECTIONS = [
          ("Время от тревоги до начала движения каждому разыгрывается между минимумом и "
           "максимумом.")),
         ("premove_max", "Максимальное ожидание, с", ""),
+        ("guide_start", "Проводники трогаются через, с",
+         "Проводники обучены: трогаются ровно через это время, сигналы на них не действуют."),
         ("premove_min_reaction", "Наименьшее ожидание после сигналов, с",
          "Сигналы ниже сокращают ожидание, но не меньше этого."),
         ("premove_factor_informer", "Сообщение информатора (0–1)",
@@ -796,15 +796,6 @@ class Session:
 
 # панель и инспектор
 
-def optional_module(name):
-    """Модуль evacuation.web.<name>, если его файл уже есть, иначе None.
-
-    Сначала проверяем, есть ли файл: ошибку внутри существующего модуля не прячем.
-    """
-    full = f"evacuation.web.{name}"
-    if importlib.util.find_spec(full) is None:
-        return None
-    return importlib.import_module(full)
 
 
 def stat(html, value, label, extra=None):
@@ -815,67 +806,35 @@ def stat(html, value, label, extra=None):
     return html.Div(children, className="stat")
 
 
-def key_value(html, key, value):
-    """Строка «подпись — значение» (класс kv)."""
-    return html.Div([html.Span(key, className="k"), html.Span(value)], className="kv")
 
 
-def default_panel(session, html):
-    """Замена панели участника 3: числа плитками в полосе над картой."""
-    if session.mode == "setup":
-        p = session.placements
-        closed = ", ".join(e["exit"] for e in p["block_exit"]) or "0"
-        return [
-            stat(html, str(len(p["informer_positions"])), "информаторов"),
-            stat(html, closed, "закрыты выходы"),
-            stat(html, str(len(p["fire"])), "очагов огня"),
-            stat(html, str(len(p["smoke_sources"])), "источников дыма"),
-        ]
-    model = session.model
-    seconds = model.step_count * model.config["step_seconds"]
-    out = sum(not a.is_informer for a in model.evacuated)
-    left = sum(not a.is_informer for a in model.agents)   # ещё в здании
-    victims = sum(not a.is_informer for a in model.victims)
-    total = max(out + left + victims, 1)
-    progress = html.Div(html.Div(style={"width": f"{100 * out / total:.0f}%"}),
-                        className="progress")
+def setup_panel(session, html):
+    """Полоса с числами в режиме подготовки: что расставлено на карте."""
+    p = session.placements
+    closed = ", ".join(e["exit"] for e in p["block_exit"]) or "0"
     return [
-        html.Div([html.Div(f"шаг {model.step_count}", className="label"),
-                  html.Div(f"{seconds:.1f} с", className="value")], className="stat time"),
-        stat(html, f"{out} из {total}", "вышло", progress),
-        stat(html, str(victims), "жертвы"),
-        stat(html, str(model.messages_sent), "сообщений отправлено информаторами"),
-        stat(html, f"{model.lies_sent} / {model.rumors_sent}", "ложных / слухов"),
-    ]
-
-
-def default_inspector(agent, html):
-    """Замена инспектора участника 2: несколько свойств выбранного человека."""
-    return [
-        html.H3(f"{'Проводник' if agent.is_guide else 'Человек'} {agent.id}"),
-        key_value(html, "Цель", agent.target_exit or "нет"),
-        key_value(html, "Знает выходы", ", ".join(sorted(agent.known_exits)) or "нет"),
-        key_value(html, "Паника", f"{agent.panic:.2f}"),
-        key_value(html, "Начинает на шаге", str(agent.start_step)),
+        stat(html, str(len(p["informer_positions"])), "информаторов"),
+        stat(html, closed, "закрыты выходы"),
+        stat(html, str(len(p["fire"])), "очагов огня"),
+        stat(html, str(len(p["smoke_sources"])), "источников дыма"),
     ]
 
 
 def render_side(session, html):
     """Полоса с числами над картой и карточка выбранного человека (или подсказка)."""
-    panels = optional_module("panels")
-    if session.mode == "run" and panels is not None:
+    # импорт здесь: panels и inspector тянут dash, а Session проверяется без него
+    from evacuation.web import inspector, panels
+
+    if session.mode == "run":
         strip = panels.render(session.model, session.recorder)
     else:
-        strip = default_panel(session, html)
+        strip = setup_panel(session, html)
     agent = session.selected() if session.mode == "run" else None
     if agent is None:
         hint = ("Выберите «посмотреть информацию о человеке» в карточке «Действия на карте» "
                 "над картой и кликните по точке на карте.")
         return strip, [html.H3("Человек"), html.P(hint, className="hint")]
-    inspector = optional_module("inspector")
-    inspected = (inspector.render(agent, session.model) if inspector is not None
-                 else default_inspector(agent, html))
-    return strip, inspected
+    return strip, inspector.render(agent, session.model)
 
 
 def root_class(session):

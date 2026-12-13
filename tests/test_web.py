@@ -12,12 +12,6 @@ from evacuation.web.app import Session, advanced_groups
 BASE = "configs/base.yaml"
 
 
-def test_lists_all_configs():
-    configs = webapp.list_configs()
-    assert BASE in configs and "configs/frkt.yaml" in configs
-    assert any(c.startswith("configs/experiments/") for c in configs)
-
-
 def test_advanced_groups_follow_base_yaml():
     groups = dict(advanced_groups())
     assert "k_s" in groups["Движение толпы"] and "seed" in groups["Общее"]
@@ -196,7 +190,10 @@ def test_exit_click_near_exit_counts():
 
 
 def test_all_configs_pass_validation():
-    for path in webapp.list_configs():
+    configs = webapp.list_configs()
+    assert BASE in configs and "configs/frkt.yaml" in configs
+    assert any(c.startswith("configs/experiments/") for c in configs)
+    for path in configs:
         config = load_config(webapp.PROJECT_ROOT / path)
         assert webapp.validate_config(config) == [], path
 
