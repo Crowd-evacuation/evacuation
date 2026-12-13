@@ -79,6 +79,7 @@ class EvacuationModel:
         self.messages_sent = 0    # обращения информаторов к людям
         self.rumors_sent = 0      # пересказы слухов людьми
         self.lies_sent = 0        # пересказы, не совпавшие с реальным состоянием выхода
+        self.radio_sent = 0       # сообщения информаторов друг другу по рации
         self.next_agent_id = 0
 
         # пожар и дым: сами огонь и дым считает fire.py
