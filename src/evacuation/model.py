@@ -283,9 +283,12 @@ class EvacuationModel:
         """Сделать проводниками долю share_guides людей (не меньше одного).
 
         Проводник знает все выходы, остальные параметры берёт от человека, которого заменяет.
-        Проводник выходит сразу, и если он попал в группу, вся группа выходит вместе с ним.
+        Проводник обучен и трогается ровно через guide_start секунд; если он попал в группу,
+        вся группа трогается вместе с ним.
         """
-        n = max(1, round(self.config["share_guides"] * len(self.agents)))
+        cfg = self.config
+        start = round(cfg["guide_start"] / cfg["step_seconds"])
+        n = max(1, round(cfg["share_guides"] * len(self.agents)))
         exit_ids = sorted(self.exits)
         for i in self.rng.choice(len(self.agents), size=n, replace=False):
             old = self.agents[i]
@@ -294,13 +297,13 @@ class EvacuationModel:
             guide.id = old.id   # проводник занимает место человека и его номер
             for name, value in AGENT_DEFAULTS.items():
                 setattr(guide, name, value)   # не паникёр и не скептик, доза дыма 0
-            guide.start_step = 0   # проводник обучен и выходит сразу
+            guide.start_step = start   # проводник обучен: трогается через guide_start
             guide.group_id = old.group_id
             if old.group_id is not None:
                 group = self.groups[old.group_id]
                 group[group.index(old)] = guide
                 for member in group:
-                    member.start_step = 0   # группа трогается вместе с проводником
+                    member.start_step = start   # группа трогается вместе с проводником
             self.agents[i] = guide
             self.occupied[guide.pos] = guide
 
