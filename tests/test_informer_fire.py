@@ -142,4 +142,3 @@ def test_summary_counts_informers_apart():
     text = summary(model)
     assert "Информаторов вышло: 0, пострадало: 1" in text
     assert "Пострадало:" not in text.replace("Информаторов вышло: 0, пострадало: 1", "")
-
