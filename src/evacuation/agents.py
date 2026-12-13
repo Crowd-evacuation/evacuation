@@ -11,7 +11,7 @@ import numpy as np
 
 from evacuation import rumors
 from evacuation.beliefs import GROUP, Beliefs, source_weight
-from evacuation.messages import BLOCKED, CROWDED, EXIT_STATUS, FREE, INFORMER
+from evacuation.messages import BLOCKED, CROWDED, DANGER, EXIT_STATUS, FREE, INFORMER
 
 
 class Evacuee:
@@ -54,6 +54,9 @@ class Evacuee:
         self.group_center = None
         self.beliefs = Beliefs(model)
         self.rumor_state = None   # заводит rumors.state при первой новости
+        self.known_fire = set()       # горящие клетки, которые агент видел (огонь не гаснет)
+        self.known_dangerous = set()  # выходы, у которых огонь или густой дым
+        self.fire_exits = set()       # выходы рядом с известным огнём, даже ещё незнакомые
 
     @property
     def started(self):
@@ -89,9 +92,11 @@ class Evacuee:
         return self.vision * (1 - drop * self.model.smoke_at(self.pos))
 
     def look_around(self):
-        """Запомнить выходы в радиусе обзора и заметить, если какой-то закрыт."""
+        """Запомнить выходы и огонь в радиусе обзора, заметить закрытые и опасные выходы."""
         self.visited[self.pos] += 1
-        for exit_id in self.model.visible_exits(self.pos, self.current_vision()):
+        self.see_fire()
+        seen = self.model.visible_exits(self.pos, self.current_vision())
+        for exit_id in seen:
             new = self.learn_exit(exit_id)
             blocked = exit_id in self.model.blocked
             changed = self.beliefs.see(exit_id, blocked)
@@ -99,6 +104,54 @@ class Evacuee:
                 self.change_mind(exit_id, BLOCKED if blocked else FREE)
             elif new:
                 rumors.note_news(self, exit_id, FREE)
+        self.see_exit_smoke(seen)
+
+    def see_fire(self):
+        """Запомнить горящие клетки, которые видно сейчас (радиус fire_vision, без стен)."""
+        new = set(self.model.visible_fire(self.pos)) - self.known_fire
+        if new:
+            self.add_fire(new)
+
+    def add_fire(self, cells):
+        """Добавить горящие клетки в known_fire и отметить выходы, рядом с которыми огонь.
+
+        Выход опасный, если огонь не дальше fire_exit_radius от какой-нибудь его клетки.
+        Проверяем только новые клетки, старые уже проверены.
+        """
+        self.known_fire |= cells
+        radius = self.model.config["fire_exit_radius"]
+        for exit_id, exit_cells in self.model.exits.items():
+            if exit_id in self.fire_exits:
+                continue
+            if any(math.dist(f, c) <= radius for f in cells for c in exit_cells):
+                self.fire_exits.add(exit_id)
+                if exit_id in self.known_exits:
+                    self.known_dangerous.add(exit_id)
+
+    def see_exit_smoke(self, seen):
+        """Выход опасный, если агент видит в его клетке дым не меньше exit_smoke_level."""
+        model = self.model
+        level = model.config["exit_smoke_level"]
+        radius = self.current_vision()
+        for exit_id in seen:
+            if exit_id in self.known_dangerous:
+                continue
+            for cell in model.exits[exit_id]:
+                if (model.smoke_at(cell) >= level and math.dist(cell, self.pos) <= radius
+                        and model.line_of_sight(self.pos, cell)):
+                    self.known_dangerous.add(exit_id)
+                    break
+
+    def near_fire(self):
+        """Известные горящие клетки, от которых может оттолкнуть шаг в соседнюю клетку."""
+        if not self.known_fire:
+            return []
+        k = math.ceil(self.model.config["fire_danger_radius"]) + 1
+        r0, c0 = self.pos
+        return [
+            (r, c) for r in range(r0 - k, r0 + k + 1) for c in range(c0 - k, c0 + k + 1)
+            if (r, c) in self.known_fire
+        ]
 
     def sees_smoke(self):
         """Видит ли агент в радиусе обзора клетку с заметным дымом."""
@@ -151,12 +204,24 @@ class Evacuee:
         """Можно ли дойти до выхода из текущей клетки (огонь может его отрезать)."""
         return math.isfinite(self.model.distance_to_exit(self.pos, exit_id))
 
+    def ignores_fire(self):
+        """В сильной панике человек не разбирает, опасен ли выход, и бежит к ближайшему."""
+        return self.panic >= self.model.config["panic_ignore_fire"]
+
     def choose_exit(self):
-        """Выбрать ближайший открытый выход, по возможности не переполненный."""
+        """Выбрать ближайший открытый выход: сначала неопасный, по возможности не переполненный.
+
+        К опасному выходу агент идёт, только если других не знает или в сильной панике.
+        """
+        # выход мог стать известным позже, чем агент увидел огонь рядом с ним
+        self.known_dangerous |= self.fire_exits & self.known_exits
         open_exits = {e for e in self.known_exits - self.known_blocked if self.reachable(e)}
         if not open_exits:
             self.target_exit = None
             return
+        safe = open_exits - self.known_dangerous
+        if safe and not self.ignores_fire():
+            open_exits = safe
         calm = open_exits - self.known_crowded
         candidates = calm if calm else open_exits
         self.target_exit = min(
@@ -172,6 +237,7 @@ class Evacuee:
             a for a in self.model.agents_in_radius(self.pos, radius)
             if a.is_guide and a.target_exit is not None
             and a.target_exit not in self.known_blocked
+            and not self.has_safer(a.target_exit)
             and self.reachable(a.target_exit)
             and self.model.line_of_sight(self.pos, a.pos)
         ]
@@ -182,6 +248,12 @@ class Evacuee:
         self.target_exit = nearest.target_exit
 
     # время реакции
+
+    def has_safer(self, exit_id):
+        """Выход опасный, а у агента уже есть цель без огня: за проводником туда не идём."""
+        return (exit_id in self.known_dangerous and not self.ignores_fire()
+                and self.target_exit is not None
+                and self.target_exit not in self.known_dangerous)
 
     def notice_signals(self):
         """Пока стоит: видимые сигналы каждый шаг сокращают оставшееся ожидание."""
@@ -224,7 +296,7 @@ class Evacuee:
         return self.model.groups.get(self.group_id, [])
 
     def share_with_group(self):
-        """Известные и переполненные выходы в группе общие.
+        """Известные, переполненные и опасные выходы и увиденный огонь в группе общие.
 
         Закрыт выход или открыт, группа узнаёт через tell_group, когда кто-то передумал.
         """
@@ -232,6 +304,10 @@ class Evacuee:
             if member is not self:
                 self.known_exits |= member.known_exits
                 self.known_crowded |= member.known_crowded
+                self.known_dangerous |= member.known_dangerous
+                fire = member.known_fire - self.known_fire
+                if fire:
+                    self.add_fire(fire)
 
     def tell_group(self, exit_id, status):
         """Сказать своей группе, что думаешь о выходе (вес trust_group)."""
@@ -254,24 +330,32 @@ class Evacuee:
         """Решить, ждать ли отставших.
 
         Группа растянулась, если кто-то дальше group_max_dist от её центра. Тогда остальные
-        стоят, но не в дверях и не на выходе, и не дольше group_max_wait секунд подряд.
-        Кто оторвался (отстал или ушёл вперёд), не ждёт, а идёт к центру группы.
+        стоят, но не в дверях и не на выходе, а кто оторвался (отстал или ушёл вперёд), идёт
+        к центру группы. group_wait — сколько шагов подряд группа растянута: дольше
+        group_max_wait секунд никто не ждёт и не догоняет, все идут к выходу сами (иначе
+        оторвавшийся за стеной тянется к центру сквозь неё и группа не выходит никогда).
         Собрались — счётчик сбрасывается.
         """
         cfg = self.model.config
         members = self.group_members()
         self.group_center = tuple(np.mean([m.pos for m in members], axis=0))
         far = [m for m in members if math.dist(m.pos, self.group_center) > cfg["group_max_dist"]]
-        self.regrouping = self in far
         if not far:
             self.group_wait = 0
-            self.waiting = False
+            self.waiting = self.regrouping = False
             return
-        max_wait = cfg["group_max_wait"] / cfg["step_seconds"]
-        self.waiting = (self not in far and self.group_wait < max_wait
-                        and self.pos not in self.model.exit_of_cell and not self.in_narrow())
-        if self.waiting:
-            self.group_wait += 1
+        self.group_wait += 1
+        if self.gave_up_on_group():
+            self.waiting = self.regrouping = False
+            return
+        self.regrouping = self in far
+        self.waiting = (self not in far and self.pos not in self.model.exit_of_cell
+                        and not self.in_narrow())
+
+    def gave_up_on_group(self):
+        """Группа растянута дольше group_max_wait: каждый идёт к выходу сам."""
+        cfg = self.model.config
+        return self.group_wait >= cfg["group_max_wait"] / cfg["step_seconds"]
 
     def in_narrow(self):
         """Узкое место: среди 8 соседних клеток не меньше 4 стен (край карты — тоже стена)."""
@@ -329,8 +413,16 @@ class Evacuee:
             visits = np.array([self.visited[c] for c in cells])
             scores -= cfg["explore_visited"] * visits
 
-        if self.group_center is not None and len(self.group_members()) > 1:
+        if (self.group_center is not None and len(self.group_members()) > 1
+                and not self.gave_up_on_group()):
             scores -= cfg["k_group"] * np.array([math.dist(c, self.group_center) for c in cells])
+
+        fire = self.near_fire()
+        if fire:
+            # отходим от огня ближе fire_danger_radius, даже в панике
+            radius = cfg["fire_danger_radius"]
+            closest = np.array([min(math.dist(c, f) for f in fire) for c in cells])
+            scores -= cfg["k_fire"] * np.maximum(0.0, radius - closest)
 
         # вычитаем максимум, иначе exp уходит в 0 на больших картах
         weights = np.exp(scores - scores.max())
@@ -358,9 +450,12 @@ class Evacuee:
             self.known_crowded.add(exit_id)
         elif status == FREE:
             self.known_crowded.discard(exit_id)
+        elif status == DANGER:
+            self.known_dangerous.add(exit_id)
         if self.beliefs.hear(exit_id, status, weight):
             self.change_mind(exit_id, status)
-        elif new and not self.beliefs.is_blocked(exit_id):
+        elif new and status != DANGER and not self.beliefs.is_blocked(exit_id):
+            # про выход, о котором узнал из «danger», «открыт» не пересказываем
             rumors.note_news(self, exit_id, FREE)
         self.choose_exit()
 
