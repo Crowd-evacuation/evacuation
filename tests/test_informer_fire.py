@@ -70,6 +70,18 @@ def test_evacuate_informer_becomes_guide():
     assert guide.smoke_dose == 4.0 and guide.informer_id == informer.id
 
 
+def test_guide_from_informer_keeps_fire_and_dangerous_exits():
+    model = informer_room(positions=([3, 20],))
+    informer = model.informers[0]
+    model.add_fire((3, 27))   # в 2 клетках от выхода A, информатор видит его по прямой
+    informer.step()
+    assert informer.dangerous == {"A"} and informer.known_fire
+    guide = model.evacuate_informer(informer)
+    assert guide.known_fire == informer.known_fire
+    assert "A" in guide.known_dangerous
+    assert guide.target_exit == "B"   # к опасному выходу не идёт
+
+
 def test_evacuate_informer_from_occupied_cell():
     model = informer_room()
     person(model, (5, 10))
