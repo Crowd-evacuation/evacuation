@@ -80,3 +80,13 @@ def test_card_shows_beliefs_and_lies():
     card = text(inspector.render(agent, model))
     assert "A: +1.00" in card
     assert "паникёр, врёт: A открыт" in card
+
+
+def test_card_shows_fire_and_dangerous_exits():
+    model = make_model(fire_spread_prob=0.0)
+    model.add_fire((2, 27))
+    agent = add(model, (2, 22))
+    agent.decide()
+    card = text(inspector.render(agent, model))
+    assert "Считает опасными A" in card
+    assert "Видел огонь 1 кл." in card

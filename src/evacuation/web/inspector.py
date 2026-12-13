@@ -103,6 +103,8 @@ def render(agent, model):
         row("Знает выходы", exits_text(agent.known_exits)),
         row("Считает закрытыми", exits_text(agent.known_blocked)),
         row("Считает переполненными", exits_text(agent.known_crowded)),
+        row("Считает опасными", exits_text(agent.known_dangerous)),
+        row("Видел огонь", f"{len(agent.known_fire)} кл." if agent.known_fire else "нет"),
         row("Уверенность «закрыт»", beliefs_text(agent)),
         row("Паника", f"{agent.panic:.2f}"),
         row("Особенности", traits(agent)),
