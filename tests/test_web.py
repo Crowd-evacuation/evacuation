@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from evacuation import fire
 from evacuation.config import load_config
 from evacuation.metrics import MetricsRecorder
 from evacuation.web import app as webapp
@@ -109,6 +110,18 @@ def test_inspector_selects_agent_and_keeps_it_after_exit():
     while not session.model.is_finished():
         session.steps(5)
     assert session.selected() is agent   # вышел, но инспектор его помнит
+
+
+def test_inspector_keeps_guide_from_informer_after_death():
+    session = Session(BASE)
+    session.placements["informer_positions"] = [[5, 10]]
+    session.apply_form({"n_agents": 1})
+    session.start()
+    model = session.model
+    guide = model.evacuate_informer(model.informers[0])
+    session.click_run(guide.pos, "inspect")
+    fire.remove_victim(model, guide, "fire")
+    assert session.selected() is guide   # погиб, но инспектор его помнит
 
 
 def test_save_writes_only_changes(tmp_path, monkeypatch):
