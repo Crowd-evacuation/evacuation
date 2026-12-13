@@ -274,3 +274,17 @@ def test_group_stays_together():
     members = model.groups[0]
     center = np.mean([m.pos for m in members], axis=0)
     assert all(math.dist(m.pos, center) <= config["group_max_dist"] + 1 for m in members)
+
+
+def test_straggler_stops_regrouping_after_max_wait():
+    # без предела оторвавшийся за толстой стеной тянулся бы к центру группы вечно
+    model = make_model(group_max_dist=3, group_max_wait=0.9)   # 3 шага
+    near = [add(model, (5, 2)), add(model, (5, 3)), add(model, (6, 2))]
+    straggler = add(model, (5, 14))
+    make_group(model, near + [straggler])
+    straggler.decide()
+    assert straggler.regrouping
+    for _ in range(4):
+        straggler.decide()
+    assert not straggler.regrouping
+    assert straggler.target_exit is not None

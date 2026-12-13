@@ -89,7 +89,7 @@ def group_text(agent, model):
     left = len(model.groups.get(agent.group_id, []))
     text = f"№ {agent.group_id}, в здании {left}"
     if agent.group_wait:
-        text += f", ждёт {seconds(agent.group_wait, model)}"
+        text += f", растянута {seconds(agent.group_wait, model)}"
     return text
 
 

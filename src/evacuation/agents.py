@@ -330,24 +330,32 @@ class Evacuee:
         """Решить, ждать ли отставших.
 
         Группа растянулась, если кто-то дальше group_max_dist от её центра. Тогда остальные
-        стоят, но не в дверях и не на выходе, и не дольше group_max_wait секунд подряд.
-        Кто оторвался (отстал или ушёл вперёд), не ждёт, а идёт к центру группы.
+        стоят, но не в дверях и не на выходе, а кто оторвался (отстал или ушёл вперёд), идёт
+        к центру группы. group_wait — сколько шагов подряд группа растянута: дольше
+        group_max_wait секунд никто не ждёт и не догоняет, все идут к выходу сами (иначе
+        оторвавшийся за стеной тянется к центру сквозь неё и группа не выходит никогда).
         Собрались — счётчик сбрасывается.
         """
         cfg = self.model.config
         members = self.group_members()
         self.group_center = tuple(np.mean([m.pos for m in members], axis=0))
         far = [m for m in members if math.dist(m.pos, self.group_center) > cfg["group_max_dist"]]
-        self.regrouping = self in far
         if not far:
             self.group_wait = 0
-            self.waiting = False
+            self.waiting = self.regrouping = False
             return
-        max_wait = cfg["group_max_wait"] / cfg["step_seconds"]
-        self.waiting = (self not in far and self.group_wait < max_wait
-                        and self.pos not in self.model.exit_of_cell and not self.in_narrow())
-        if self.waiting:
-            self.group_wait += 1
+        self.group_wait += 1
+        if self.gave_up_on_group():
+            self.waiting = self.regrouping = False
+            return
+        self.regrouping = self in far
+        self.waiting = (self not in far and self.pos not in self.model.exit_of_cell
+                        and not self.in_narrow())
+
+    def gave_up_on_group(self):
+        """Группа растянута дольше group_max_wait: каждый идёт к выходу сам."""
+        cfg = self.model.config
+        return self.group_wait >= cfg["group_max_wait"] / cfg["step_seconds"]
 
     def in_narrow(self):
         """Узкое место: среди 8 соседних клеток не меньше 4 стен (край карты — тоже стена)."""
@@ -405,7 +413,8 @@ class Evacuee:
             visits = np.array([self.visited[c] for c in cells])
             scores -= cfg["explore_visited"] * visits
 
-        if self.group_center is not None and len(self.group_members()) > 1:
+        if (self.group_center is not None and len(self.group_members()) > 1
+                and not self.gave_up_on_group()):
             scores -= cfg["k_group"] * np.array([math.dist(c, self.group_center) for c in cells])
 
         fire = self.near_fire()
