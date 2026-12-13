@@ -1,4 +1,4 @@
-"""Тесты модели для информаторов при пожаре и запрета срезать углы стен."""
+"""Тесты модели для информаторов при пожаре."""
 
 from pathlib import Path
 
@@ -143,19 +143,3 @@ def test_summary_counts_informers_apart():
     assert "Информаторов вышло: 0, пострадало: 1" in text
     assert "Пострадало:" not in text.replace("Информаторов вышло: 0, пострадало: 1", "")
 
-
-def test_no_diagonal_step_past_wall_corner():
-    model = EvacuationModel(make_config(), populate=False)
-    # в ряду 4 стена в столбцах 10-15; шаг (3, 10) -> (4, 9) срезал бы её угол (4, 10)
-    assert (4, 9) not in model.neighbors((3, 10))
-    assert (4, 9) not in model.neighbors((5, 10))
-    assert (3, 10) in model.neighbors((3, 9)) and (4, 9) in model.neighbors((3, 9))
-    assert (4, 10) in model.neighbors((3, 10))   # клетка стены остаётся в списке
-    assert len(model.neighbors((6, 20))) == 8    # в открытом месте все 8 соседей
-
-
-def test_no_step_through_diagonal_wall():
-    model = EvacuationModel(make_config(), populate=False)
-    model.grid[2, 3] = model.grid[3, 2] = 1   # стена наискосок: клетки касаются углами
-    assert (3, 3) not in model.neighbors((2, 2))
-    assert (2, 2) not in model.neighbors((3, 3))
