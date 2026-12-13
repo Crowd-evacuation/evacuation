@@ -39,7 +39,7 @@ def load_text_map(path):
     Каждая строка файла это ряд клеток. Все строки должны быть одной длины.
     Клетки выхода считаются полом, их координаты собираются в словарь exits.
     """
-    lines = [line.rstrip("\n") for line in Path(path).read_text(encoding="utf-8").splitlines()]
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
     lines = [line for line in lines if line.strip()]
     if not lines:
         raise ValueError(f"Карта {path} пустая")
