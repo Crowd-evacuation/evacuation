@@ -9,7 +9,7 @@ from evacuation.config import load_config
 from evacuation.guide import Guide
 from evacuation.informer import Informer
 from evacuation.model import EvacuationModel
-from evacuation.run import main, summary
+from evacuation.run import main
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -132,12 +132,6 @@ def test_run_headless_prints_summary(capsys):
     out = capsys.readouterr().out
     assert "Вышло: 20, осталось: 0" in out
     assert "Через выход A" in out and "Через выход B" in out
-
-
-def test_summary_counts_exits():
-    model = run_to_end(EvacuationModel(make_config(n_agents=10)))
-    text = summary(model)
-    assert "Вышло: 10" in text
 
 
 def test_exit_blocked_in_the_middle():

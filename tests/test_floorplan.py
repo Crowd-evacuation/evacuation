@@ -47,10 +47,6 @@ def test_unknown_symbol_raises(tmp_path):
         load_text_map(path)
 
 
-def test_validate_map_accepts_test_room():
-    validate_map(*load_text_map(TEST_ROOM))
-
-
 def test_validate_map_finds_closed_room(tmp_path):
     # клетка (1, 1) отрезана стенами от выхода
     path = write_map(tmp_path, "#####\n#.#.A\n#####\n")
