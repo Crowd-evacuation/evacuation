@@ -1,0 +1,103 @@
+"""Тесты разбора фото плана эвакуации.
+
+Синтетический бланк проверяет сам конвейер. tests/fixtures/plan_holdout.jpg — снимок
+1-го этажа: на нём пороги не подбирались, тест только проверяет, что карта запускается.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from evacuation.config import load_config
+from evacuation.floorplan import load_map, validate_map
+from evacuation.model import EvacuationModel
+from evacuation.plan_photo import photo_to_map
+from evacuation.web.app import Session
+
+ROOT = Path(__file__).resolve().parent.parent
+HOLDOUT = Path(__file__).resolve().parent / "fixtures" / "plan_holdout.jpg"
+
+
+def gost_sheet():
+    """Маленький бланк: шапка, коридор, комнаты, лестница, легенда, плашка инструкции."""
+    height, width = 700, 1100
+    image = np.full((height, width, 3), 245, dtype=np.uint8)
+    image[:50, :] = (200, 30, 30)
+    image[560:575, :] = (200, 30, 30)
+    image[120:123, 80:1020] = 20
+    image[477:480, 80:1020] = 20
+    image[120:480, 80:83] = 20
+    image[120:480, 1017:1020] = 20
+    image[250:253, 80:1020] = 20
+    image[330:333, 80:1020] = 20
+    # двери в коридор, иначе комнаты замкнуты
+    image[250:253, 200:236] = 245
+    image[250:253, 700:736] = 245
+    image[330:333, 400:436] = 245
+    for col in (250, 450, 650, 850):
+        image[123:250, col:col + 3] = 20
+        image[333:477, col:col + 3] = 20
+    image[285:292, 120:900] = (30, 180, 40)
+    for row in range(256, 326, 6):
+        image[row:row + 2, 900:980] = 20
+    image[500:506, 100:140] = (30, 180, 40)
+    return image
+
+
+def _run(image, agents=12, steps=800):
+    """Проверить карту и что люди из неё выходят."""
+    rgb = photo_to_map(image)
+    path = Path("/tmp/plan_photo_test.png")
+    Image.fromarray(rgb).save(path)
+    grid, exits = load_map(path)
+    validate_map(grid, exits)
+    config = load_config(ROOT / "configs" / "base.yaml")
+    config.update(map=str(path), n_agents=agents, max_steps=steps, seed=1,
+                  main_exit=min(exits))
+    model = EvacuationModel(config)
+    for _ in range(steps):
+        if model.is_finished():
+            break
+        model.step()
+    return model, exits
+
+
+def test_sheet_becomes_a_map_people_leave():
+    model, exits = _run(gost_sheet())
+    assert exits
+    assert len(model.evacuated) == 12
+
+
+def test_blank_photo_is_rejected():
+    blank = np.full((200, 300, 3), 250, dtype=np.uint8)
+    with pytest.raises(ValueError):
+        photo_to_map(blank)
+
+
+def test_upload_replaces_the_session_map(tmp_path):
+    sheet = gost_sheet()
+    path = tmp_path / "sheet.png"
+    Image.fromarray(sheet).save(path)
+    session = Session("configs/base.yaml")
+    before = session.preview.grid.shape
+    plan_bytes = path.read_bytes()
+    from evacuation.plan_photo import install
+    install(session, plan_bytes, "sheet.png")
+    assert session.preview is not None
+    assert session.preview.grid.shape != before
+    assert session.config()["map"].endswith("sheet.png")
+    session.apply_form({"n_agents": 8, "seed": session.base_config["seed"]})
+    assert session.config()["map"].endswith("sheet.png")
+    assert session.start()
+    session.steps(400)
+    assert session.model.evacuated
+
+
+def test_holdout_floor_was_not_used_for_thresholds():
+    """1-й этаж: другой телефон и другая планировка, в подборе порогов не участвовал."""
+    model, exits = _run(HOLDOUT, agents=10, steps=1000)
+    assert exits
+    assert min(model.grid.shape) >= 15
+    assert len(model.evacuated) == 10

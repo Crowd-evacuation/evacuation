@@ -31,6 +31,7 @@ from pathlib import Path
 
 import yaml
 
+from evacuation import plan_photo
 from evacuation.agents import Evacuee
 from evacuation.config import load_config
 from evacuation.metrics import MetricsRecorder
@@ -536,7 +537,17 @@ class Session:
             if whole and isinstance(value, float) and value.is_integer():
                 value = int(value)
             clean[key] = value
-        self.overrides = {k: v for k, v in clean.items() if self.base_config.get(k) != v}
+        # карту с фото в форме не поменять; main_exit трогаем, только если его правят руками
+        sticky = {}
+        if "map" in self.overrides:
+            sticky["map"] = self.overrides["map"]
+        if ("main_exit" in self.overrides
+                and clean.get("main_exit") == self.base_config.get("main_exit")):
+            sticky["main_exit"] = self.overrides["main_exit"]
+        self.overrides = {
+            key: value for key, value in clean.items() if self.base_config.get(key) != value
+        }
+        self.overrides.update(sticky)
 
     # режим подготовки
 
@@ -969,6 +980,16 @@ def create_app(session=None):
         ], className="sections-grid"),
     ])
 
+    # фото бланка со стены: разбор в plan_photo.py (участник 4), здесь только кнопка
+    plan_upload = html.Div(className="only-setup", children=[
+        dcc.Upload(
+            id="plan-upload",
+            accept="image/*",
+            children=html.Button("Фото плана", className="btn wide"),
+            style={"width": "100%", "padding": 0, "border": "none", "marginBottom": "4px"},
+        ),
+        html.Div("Снимок бланка со стены", className="hint", style={"marginBottom": "8px"}),
+    ])
     # первое в левой колонке: кнопка «Запустить» в подготовке, «Управление» в прогоне
     setup_top = html.Button("▶ Запустить", id="btn-run",
                             className="btn primary wide only-setup big")
@@ -1005,7 +1026,8 @@ def create_app(session=None):
     app.layout = html.Div(id="root", className=root_class(session), children=[
         html.Div([html.H1("Эвакуация людей из здания")], className="topbar"),
         html.Div([
-            html.Div([setup_top, run_top, setup_bottom, run_bottom], className="left-col"),
+            html.Div([plan_upload, setup_top, run_top, setup_bottom, run_bottom],
+                     className="left-col"),
             html.Div([
                 map_tools,
                 html.Div(id="panels", className="stats-strip"),
@@ -1031,7 +1053,7 @@ def create_app(session=None):
     @app.callback(
         *[Output(i, "value") for i in basic_ids],
         Output({"type": "cfg", "key": ALL}, "value"),
-        Output("refresh", "data"),
+        Output("refresh", "data", allow_duplicate=True),
         Input("config-path", "value"),
         State({"type": "cfg", "key": ALL}, "id"),
         State("refresh", "data"),
@@ -1046,6 +1068,23 @@ def create_app(session=None):
         config = session.config()
         return (*[config.get(key) for key in BASIC_FIELDS],
                 [format_value(config.get(i["key"])) for i in ids], (refresh or 0) + 1)
+
+    @app.callback(
+        Output("refresh", "data", allow_duplicate=True),
+        Input("plan-upload", "contents"),
+        State("plan-upload", "filename"),
+        State("refresh", "data"),
+        prevent_initial_call=True,
+    )
+    def upload_plan(contents, filename, refresh):
+        """Фото плана со стены: заменить карту и перерисовать."""
+        if not contents:
+            return refresh
+        try:
+            plan_photo.install(session, contents, filename)
+        except ValueError as err:
+            session._fail(str(err))
+        return (refresh or 0) + 1
 
     @app.callback(
         Output("map", "figure"),
@@ -1103,7 +1142,8 @@ def create_app(session=None):
         form.update({i["key"]: parse_value(v) for i, v in zip(adv_ids, adv_values)})
 
         trigger = ctx.triggered_id
-        if trigger not in ("tick", None):
+        # refresh приходит после загрузки фото: ошибку разбора не стирать, её прячет таймер
+        if trigger not in ("tick", None, "refresh"):
             session.click_at = None
             session.clear_flash()   # ошибка и «✓ Сохранено» живут до следующего действия
         if trigger == "btn-run":
