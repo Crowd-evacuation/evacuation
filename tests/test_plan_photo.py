@@ -47,8 +47,8 @@ def gost_sheet():
 
 
 def _run(image, agents=12, steps=800):
-    """Проверить карту и что люди из неё выходят."""
-    rgb = photo_to_map(image)
+    """Проверить классическую карту и что люди из неё выходят."""
+    rgb = photo_to_map(image, engine="classic")
     path = Path("/tmp/plan_photo_test.png")
     Image.fromarray(rgb).save(path)
     grid, exits = load_map(path)
@@ -66,7 +66,8 @@ def _run(image, agents=12, steps=800):
 
 def test_sheet_becomes_a_map_people_leave():
     model, exits = _run(gost_sheet())
-    assert exits
+    assert 1 <= len(exits) <= 8
+    assert 0.08 < model.grid.mean() < 0.55
     assert len(model.evacuated) == 12
 
 
@@ -98,6 +99,9 @@ def test_upload_replaces_the_session_map(tmp_path):
 def test_holdout_floor_was_not_used_for_thresholds():
     """1-й этаж: другой телефон и другая планировка, в подборе порогов не участвовал."""
     model, exits = _run(HOLDOUT, agents=10, steps=1000)
-    assert exits
+    assert 1 <= len(exits) <= 8
+    assert 0.08 < float(model.grid.mean()) < 0.55
     assert min(model.grid.shape) >= 15
+    # нижнее крыло с комнатами ниже коридора, а не только верхняя полоса
+    assert model.grid.shape[0] > 120
     assert len(model.evacuated) == 10

@@ -1,0 +1,89 @@
+# Параметры сети и перевода маски в клетки. Пороги — доли кадра, не пиксели одного этажа.
+encoder: resnet18
+encoder_weights: imagenet
+classes: [floor, wall, door, window, clutter]
+work_side: 2048
+tile: 512
+overlap: 96
+imagenet_mean: [0.485, 0.456, 0.406]
+imagenet_std: [0.229, 0.224, 0.225]
+onnx: models/plan_net.onnx
+meta: models/plan_net.json
+export_fp16: true
+cell_m: 0.4
+door_width_m: 0.9
+corridor_m: 2.4
+frame_min_side_fraction: 0.55
+frame_side_coverage: 0.25
+frame_band_fraction: 0.02
+frame_max_scale: 1.4
+crop_ink_fraction: 0.012
+min_wall_fraction: 0.004
+stroke_fraction: 0.03
+gap_row_fraction: 0.06
+cell_fill_fraction: 0.2
+speck_fraction: 0.00005
+gap_cells: 1
+train:
+  epochs: 30
+  batch: 4
+  lr: 0.0003
+  weight_decay: 0.01
+  dice_weight: 1.0
+  class_weights: [0.15, 1.2, 3.0, 3.0, 1.4]
+  patience: 5
+  tile: 512
+  workers: 0
+stylize:
+  seed: 1
+  photos: data/bgu_plans/image
+  examples: 8
+  palette_k: 6
+  palette_samples: 12000
+  kmeans_steps: 12
+  style_side: 480
+  thickness_side: 2000
+  wall_span_fraction: 0.05
+  thickness_max_fraction: 0.012
+  ink_sat_max: 45
+  ink_drop: 40
+  ink_percentile: 12
+  paper_percentile: 72
+  color_gap: 15
+  accent_min_fraction: 0.004
+  legend_left_prob: 0.5
+  legend_band: 0.38
+  margin_left: 0.24
+  margin_bottom: 0.22
+  margin_top: 0.08
+  margin_stamp: 0.05
+  margin_bottom_wide: 0.36
+  wall_px_min: 1
+  wall_px_max: 4
+  fallback_thickness: 0.003
+  fallback_spread: 0.001
+  fallback_floor: 0.86
+  fallback_paper: [255, 255, 255]
+  fallback_ink: [20, 20, 20]
+  fallback_red: [190, 30, 30]
+  fallback_green: [30, 170, 50]
+  fallback_blue: [30, 60, 180]
+  perspective: 0.018
+  rotation_deg: 3.0
+  blur_sigma: [0.3, 1.1]
+  jpeg_quality: [58, 82]
+  noise_std: [0.015, 0.045]
+  shadow: [0.12, 0.38]
+  shadow_cross: 0.35
+  glare: 0.18
+  glare_radius: 0.08
+  color_shift: 0.04
+  color_gain: 0.08
+  hatch_count: 2
+  hatch_gap_fraction: 0.008
+  hatch_side_fraction: 0.16
+  route_min_fraction: 0.2
+  route_width_fraction: 0.004
+  icon_fraction: 0.012
+  icon_count: 4
+  table_rows: 4
