@@ -10,15 +10,19 @@
 и через стены его не слышно.
 
 Огонь информатор знает только тот, что видел сам (model.visible_fire: радиус fire_vision,
-сокращённый дымом, сквозь стены не видно), и копит его в known_fire. При пожаре он не уходит, а отступает: если
-известный ему огонь ближе informer_danger_radius или дым в его клетке гуще
+сокращённый дымом, сквозь стены не видно), и копит его в known_fire. При пожаре он не уходит,
+а отступает: если известный ему огонь ближе informer_danger_radius или дым в его клетке гуще
 informer_smoke_level, он каждый шаг сдвигается на соседнюю клетку пола, где до известного
-огня дальше и дым ниже, и продолжает работать.
+огня дальше и дым ниже, и продолжает работать. Если вокруг так же плохо, он делает шаг к
+ближайшему открытому выходу.
 
 Выход опасный (danger), если известный огонь не дальше fire_exit_radius от клетки выхода или
 информатор видит клетку выхода с дымом не меньше exit_smoke_level. Об этом он говорит людям и
 передаёт по рации. Огонь не гаснет, поэтому опасный выход остаётся опасным. Если про выход
 известно несколько вещей, говорится самое важное: закрыт > опасен > переполнен > свободен.
+
+Все сообщения по рации (новости о выходах, доклады и сигнал уходить) считаются в общем
+счётчике model.radio_sent: он не теряется, когда информаторы уходят с постов.
 
 Уходят информаторы только по договорённости, через рацию:
     * информатор, мимо которого прошли люди, сообщает «у меня были люди» (active);
@@ -49,7 +53,6 @@ class Informer:
             id: номер информатора (порядковый номер в model.informers).
             knowledge: что информатор знает о выходах, {id выхода: статус}.
             told: кому уже сказано, {(id выхода, статус): множество агентов}.
-            radio_sent: сколько сообщений передано по рации другим информаторам.
             had_people: мимо информатора уже проходили люди.
             quiet_steps: сколько шагов подряд рядом никого нет.
             active: id информаторов, у которых были люди (по рации, вместе с собой).
@@ -65,7 +68,6 @@ class Informer:
         self.id = len(model.informers)
         self.knowledge = {}
         self.told = {}
-        self.radio_sent = 0
         self.had_people = False
         self.quiet_steps = 0
         self.active = set()
@@ -138,7 +140,8 @@ class Informer:
         """Если в клетке опасно, сдвинуться на самую безопасную соседнюю клетку пола.
 
         Подходят пол, не выход и не огонь; занятая людьми клетка подходит, потому что
-        информатор клетку не занимает. Если рядом нет клетки безопаснее, информатор стоит.
+        информатор клетку не занимает. Если рядом нет клетки безопаснее (вокруг так же плохо),
+        информатор делает шаг к ближайшему открытому выходу (step_to_exit).
 
         Returns:
             True, если информатор сдвинулся.
@@ -153,7 +156,32 @@ class Informer:
         if not cells:
             return False
         best = max(cells, key=self.safety)
-        if self.safety(best) <= self.safety(self.pos):
+        if self.safety(best) > self.safety(self.pos):
+            model.move_informer(self.id, best)
+            return True
+        return self.step_to_exit(cells)
+
+    def step_to_exit(self, cells):
+        """Шагнуть из cells в клетку, где ближе (по статическому полю) ближайший открытый выход.
+
+        Открытый — тот, который информатор не считает закрытым (по knowledge) и до которого
+        можно дойти. Сама клетка выхода в cells не входит, поэтому информатор останавливается
+        рядом с выходом и продолжает работать.
+
+        Returns:
+            True, если информатор сдвинулся.
+        """
+        model = self.model
+        distances = {
+            e: model.distance_to_exit(self.pos, e) for e in model.exits
+            if self.knowledge.get(e) != BLOCKED
+        }
+        reachable = [e for e, d in distances.items() if math.isfinite(d)]
+        if not reachable:
+            return False
+        target = min(reachable, key=lambda e: (distances[e], e))
+        best = min(cells, key=lambda c: model.distance_to_exit(c, target))
+        if model.distance_to_exit(best, target) >= distances[target]:
             return False
         model.move_informer(self.id, best)
         return True
@@ -219,7 +247,7 @@ class Informer:
         for other in self.model.informers:
             if other is not self:
                 other.hear(exit_id, status)
-                self.radio_sent += 1
+                self.model.radio_sent += 1
 
     def hear(self, exit_id, status):
         """Получить по рации новость от другого информатора.
@@ -257,7 +285,7 @@ class Informer:
         for informer in self.model.informers:
             informer.hear_report(self.id, kind, value)
             if informer is not self:
-                self.radio_sent += 1
+                self.model.radio_sent += 1
 
     def hear_report(self, informer_id, kind, value):
         """Получить доклад по рации (свой доклад информатор тоже записывает себе)."""
@@ -291,7 +319,7 @@ class Informer:
             for informer in self.model.informers:
                 if informer is not self:
                     informer.leaving = True
-                    self.radio_sent += 1
+                    self.model.radio_sent += 1
         self.model.evacuate_informer(self)
 
     def broadcast(self):
