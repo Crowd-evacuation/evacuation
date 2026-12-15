@@ -12,8 +12,8 @@
 Скептик верит информаторам и слухам в skeptic_trust раз меньше (по умолчанию 0, то есть
 не верит совсем), а своей группе верит как все.
 
-При значениях по умолчанию (trust_informer = 1, слухов нет) всё как раньше: одно сообщение
-«blocked» закрывает выход, одно «free» открывает.
+При trust_informer = 1 одно сообщение информатора «blocked» закрывает выход, одно «free»
+открывает.
 """
 
 from evacuation.messages import BLOCKED, FREE
@@ -97,8 +97,3 @@ class Beliefs:
         if exit_id in self.seen:
             return self.seen[exit_id]
         return self.score.get(exit_id, 0.0) > EPS
-
-    def blocked_exits(self):
-        """Множество выходов, которые агент считает закрытыми (из него строится known_blocked)."""
-        exits = set(self.seen) | set(self.score)
-        return {exit_id for exit_id in exits if self.is_blocked(exit_id)}

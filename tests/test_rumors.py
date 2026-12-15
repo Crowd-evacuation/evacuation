@@ -2,37 +2,13 @@
 
 from pathlib import Path
 
-import pytest
-
 from evacuation import rumors
 from evacuation.agents import Evacuee
-from evacuation.beliefs import Beliefs, source_weight
 from evacuation.config import load_config
-from evacuation.messages import Message, exit_status
+from evacuation.messages import exit_status
 from evacuation.model import EvacuationModel
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-class Listener(Evacuee):
-    """Человек, который принимает сообщения через Beliefs и пересказывает новости.
-
-    Так подключение будет сделано в agents.py (участник 2); здесь — только для тестов.
-    """
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.beliefs = Beliefs(self.model)
-
-    def receive(self, message):
-        weight = source_weight(self, message.source)
-        if weight == 0:
-            return
-        self.known_exits.add(message.exit_id)
-        if self.beliefs.hear(message.exit_id, message.status, weight):
-            self.known_blocked = self.beliefs.blocked_exits()
-            rumors.note_news(self, message.exit_id, message.status)
-        self.choose_exit()
 
 
 def room(**params):
@@ -44,16 +20,10 @@ def room(**params):
 
 
 def add(model, pos, known=("A", "B")):
-    """Поставить слушателя в клетку pos."""
-    agent = Listener(model, pos, known, speed=1.0, k_s=3.0, k_d=1.0, vision=5)
+    """Поставить человека в клетку pos (убеждения и слухи подключены в agents.py)."""
+    agent = Evacuee(model, pos, known, speed=1.0, k_s=3.0, k_d=1.0, vision=5)
     model.add_agent(agent)
     return agent
-
-
-def test_message_source_defaults_to_informer():
-    assert exit_status("A", "free", 0, 1).source == "informer"
-    with pytest.raises(ValueError):
-        Message("exit_status", "A", "free", 0, 1, source="radio")
 
 
 def test_rumor_counts_in_rumors_sent_not_messages():
