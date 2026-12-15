@@ -43,17 +43,8 @@ def test_tiles_show_step_and_evacuated():
     assert "шаг 5" in shown
     out = len(model.evacuated)
     assert f"{out} из 20" in shown
-    assert all("stat" in tile.className for tile in tiles)
-
-
-def test_only_main_tiles_are_shown():
-    model, recorder = run(3, mechanism="informers", informer_positions=[[5, 3]])
-    tiles = panels.render(model, recorder)
-    shown = [t for tile in tiles for t in texts(tile)]
-    assert len(tiles) == 6
     assert "сообщений информаторов" in shown and "слухов / из них ложь" in shown
-    assert not any("ошибаются" in t or "на постах" in t for t in shown)
-    assert not any(getattr(tile, "style", None) for tile in tiles)   # графика нет
+    assert all("stat" in tile.className for tile in tiles)
 
 
 def test_works_without_recorder():

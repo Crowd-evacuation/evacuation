@@ -90,12 +90,16 @@ def test_informers_are_not_counted_as_people():
     assert result["informers_exit_time"] == guide.exit_time * model.config["step_seconds"]
 
 
-def test_informers_leave_after_people_and_their_time_is_recorded():
-    result, _ = run_once(config(n_agents=10, mechanism="informers",
-                                informer_positions=[[5, 3]], informer_empty_wait=3), seed=1)
+def test_informers_leave_after_people_and_radio_is_kept():
+    cfg = config(n_agents=10, mechanism="informers", informer_positions=[[2, 25], [5, 3]],
+                 informer_empty_wait=3, block_exit={"exit": "A", "at_step": 0})
+    result, _ = run_once(cfg, seed=1)
     assert result["evacuated"] == 10 and result["n_agents"] == 10
-    assert result["informers_evacuated"] == 1
+    assert result["informers_evacuated"] == 2
     assert result["informers_exit_time"] >= result["t100"]
+    assert result["steps"] < cfg["max_steps"]
+    # информаторы ушли с постов, а сообщения по рации остались в счёте
+    assert result["radio"] > 0
 
 
 def test_panic_share_is_recorded():
@@ -103,5 +107,4 @@ def test_panic_share_is_recorded():
     for agent in model.agents[:4]:
         agent.panic = 0.9
     recorder = MetricsRecorder(model)
-    assert recorder.rows[0]["panic_share"] == pytest.approx(0.4)
     assert recorder.summary(model)["max_panic_share"] == pytest.approx(0.4)

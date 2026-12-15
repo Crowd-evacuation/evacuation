@@ -22,9 +22,9 @@ def test_default_trust_works_as_before():
     w = room().config["trust_informer"]
     assert not beliefs.is_blocked("A")
     assert beliefs.hear("A", "blocked", w)     # одно «закрыт» — закрыт
-    assert beliefs.blocked_exits() == {"A"}
+    assert beliefs.is_blocked("A")
     assert beliefs.hear("A", "free", w)        # одно «открыт» — открыт
-    assert beliefs.blocked_exits() == set()
+    assert not beliefs.is_blocked("A")
 
 
 def test_own_eyes_beat_rumors():

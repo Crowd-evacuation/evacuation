@@ -6,7 +6,7 @@
     exit_cv — неравномерность загрузки открытых выходов: коэффициент вариации
         (стандартное отклонение / среднее) числа вышедших через каждый выход;
     messages — сколько раз информаторы обратились к людям (model.messages_sent);
-    radio — сколько сообщений информаторы передали друг другу по рации;
+    radio — сколько сообщений информаторы передали друг другу по рации (model.radio_sent);
     max_density — наибольшая плотность людей (чел./м^2) за прогон, по окну 3 x 3 клетки;
     mean_start_time — среднее время до начала движения (время реакции), с;
     max_panic_share — наибольшая за прогон доля людей с паникой >= panic_level
@@ -33,11 +33,14 @@ WINDOW = 3              # окно для плотности, клеток (3 x 
 
 
 class MetricsRecorder:
-    """Записывает метрики на каждом шаге и итоговые метрики прогона."""
+    """Копит по шагам то, чего нет в конце прогона, и считает итоговые метрики.
+
+    По шагам копятся тепловая карта, наибольшая плотность и наибольшая доля паникующих;
+    остальное summary берёт из модели в конце прогона.
+    """
 
     def __init__(self, model=None):
         """Создать пустой журнал. Если передана модель, сразу записать начальное состояние."""
-        self.rows = []
         self.heatmap = None
         self.max_density = 0.0
         self.max_panic_share = 0.0
@@ -45,7 +48,7 @@ class MetricsRecorder:
             self.record(model)
 
     def record(self, model):
-        """Записать метрики текущего шага (сколько осталось, вышло через каждый выход и т.д.)."""
+        """Учесть текущий шаг: тепловая карта, плотность и доля паникующих."""
         occupancy = np.zeros(model.grid.shape)
         for agent in model.agents:
             occupancy[agent.pos] = 1.0
@@ -53,31 +56,13 @@ class MetricsRecorder:
             self.heatmap = np.zeros(model.grid.shape)
         self.heatmap += occupancy
 
-        density = local_density(occupancy)
-        self.max_density = max(self.max_density, density)
+        self.max_density = max(self.max_density, local_density(occupancy))
 
         inside = humans(model.agents)
         n = len(all_humans(model))
         level = model.config["panic_level"]
         panic_share = sum(a.panic >= level for a in inside) / n if n else 0.0
         self.max_panic_share = max(self.max_panic_share, panic_share)
-
-        row = {
-            "step": model.step_count,
-            "time": model.step_count * model.config["step_seconds"],
-            "remaining": len(inside),
-            "evacuated": len(humans(model.evacuated)),
-            "victims": len(humans(model.victims)),
-            "max_density": density,
-            "messages": model.messages_sent,
-            "rumors": model.rumors_sent,
-            "lies": model.lies_sent,
-            "panic_share": panic_share,
-            "false_belief_share": false_belief_share(model, inside, n),
-        }
-        for exit_id, count in exit_counts(model).items():
-            row[f"exit_{exit_id}"] = count
-        self.rows.append(row)
 
     def summary(self, model):
         """Итог прогона: все колонки CSV, кроме series, config, mechanism, seed и blocked."""
@@ -105,7 +90,7 @@ class MetricsRecorder:
             "mean_exit_time": float(np.mean(times)) * dt if times else math.nan,
             "exit_cv": coefficient_of_variation(open_counts),
             "messages": model.messages_sent,
-            "radio": sum(i.radio_sent for i in model.informers),
+            "radio": model.radio_sent,
             "max_density": self.max_density,
             "mean_start_time": mean([getattr(a, "start_step", 0) for a in people]) * dt,
             "max_panic_share": self.max_panic_share,
@@ -140,20 +125,6 @@ def all_humans(model):
 def mean(values):
     """Среднее; 0 для пустого списка."""
     return float(np.mean(values)) if values else 0.0
-
-
-def false_belief_share(model, inside, n):
-    """Доля людей (от числа в начале), которые ошибаются хотя бы об одном известном выходе.
-
-    Ошибка — считать закрытым открытый выход или открытым закрытый.
-    """
-    if not n:
-        return 0.0
-    wrong = sum(
-        any((e in a.known_blocked) != (e in model.blocked) for e in a.known_exits)
-        for a in inside
-    )
-    return wrong / n
 
 
 def exit_counts(model):
