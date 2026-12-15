@@ -1,16 +1,22 @@
-"""Построение графиков для записки из CSV в results/ (участник 3).
+"""Построение графиков и таблиц для записки из CSV в results/ (участник 3).
 
 Читает CSV, который пишет run_batch.py, и сохраняет в results/plots/:
-    summary.csv               — среднее, стандартное отклонение и 95 % доверительный интервал
-                                по каждому конфигу;
-    <серия>_t95.png, _t100.png — время эвакуации от числа агентов, по механизмам (среднее +- std);
-    <серия>_exits.png         — сколько людей ушло через каждый выход (200 агентов);
-    <серия>_messages.png      — число сообщений информаторов от числа агентов;
-    <серия>_evacuated.png     — доля вышедших, если в серии вышли не все;
-    coord_t95.png             — время эвакуации от числа информаторов и доли проводников;
-    <серия>_<метрика>.png     — для серий 4-й недели (knowledge, premove, contagion, rumors,
-                                trust, groups, fire): столбцы по вариантам серии и механизмам;
+    summary.csv               — среднее, std, число прогонов с числом (count) и полуширина
+                                95 % доверительного интервала по каждому конфигу;
+    table.csv                 — таблица для записки: T95 и T100 вида «177 ± 31 с (6 из 10)»,
+                                доля вышедших и жертвы;
+    <серия>_<метрика>.png     — scale и blocked: метрика от числа агентов, по механизмам;
+    <серия>_exits.png         — scale и blocked: сколько людей ушло через каждый выход
+                                (200 агентов), усы — std;
+    <серия>_messages.png      — scale и blocked: сообщения информаторов от числа агентов;
+    coord_<метрика>.png       — от числа информаторов и от доли проводников;
+    <серия>_<метрика>.png     — knowledge, groups, fire, lies, trust: столбцы по вариантам
+                                серии и механизмам;
     heatmap_<конфиг>.png      — тепловая карта: где люди стояли дольше всего.
+Метрики — T95, T100 и доля вышедших, в fire — доля вышедших и жертвы. На всех графиках усы —
+стандартное отклонение. Если T95 или T100 есть не во всех прогонах (вышли не все), среднее
+считается только по прогонам, где оно есть, и на графике рядом подписано, по скольким
+(например, «6/10»).
 
 Пример:
     python experiments/plot_results.py --csv results/runs.csv
@@ -38,38 +44,40 @@ METRICS = [
     "informers_exit_time",
 ]
 # цвет закреплён за механизмом, а не за порядком линий на графике
-COLORS = {"baseline": "#257de0", "informers": "#f47230", "guides": "#00b894"}
-NAMES = {"baseline": "без координации", "informers": "информаторы", "guides": "проводники"}
+COLORS = {"baseline": "#257de0", "informers": "#f47230", "guides": "#00b894",
+          "combined": "#8e44ad"}
+NAMES = {"baseline": "без координации", "informers": "информаторы", "guides": "проводники",
+         "combined": "информаторы и проводники"}
 TITLES = {
     "scale": "все выходы открыты", "blocked": "главный выход закрыт",
-    "knowledge": "доля знающих все выходы, B закрыт", "premove": "время реакции",
-    "contagion": "заразная паника", "rumors": "слухи и ложь, B закрыт",
-    "trust": "доверие слухам и скептики, B закрыт", "groups": "группы",
-    "fire": "место очага пожара",
+    "coord": "число координаторов, B закрыт", "knowledge": "доля знающих все выходы, B закрыт",
+    "groups": "группы", "fire": "место очага пожара", "lies": "ложь паникёров, B закрыт",
+    "trust": "доверие слухам и скептики, B закрыт",
 }
-# какие метрики рисовать для серий 4-й недели: (колонка, подпись оси)
+# основные метрики: (колонка, подпись оси)
+T95 = ("t95", "T95, с")
+T100 = ("t100", "T100, с")
+EVACUATED = ("evacuated_share", "Вышло, %")
+MAIN_PLOTS = [T95, T100, EVACUATED]
+# серии, где меняется число агентов
+AGENT_SERIES = ("scale", "blocked")
+# серии, где сравниваются варианты: какие метрики рисовать
 VARIANT_PLOTS = {
-    "knowledge": [("t95", "T95, с")],
-    "premove": [("t95", "T95, с"), ("mean_start_time", "Среднее время реакции, с")],
-    "contagion": [("t95", "T95, с"), ("max_panic_share", "Наибольшая доля паникующих")],
-    "rumors": [("t95", "T95, с"), ("rumors_sent", "Пересказов слухов"),
-               ("lies_sent", "Ложных сообщений")],
-    "trust": [("t95", "T95, с"), ("lies_sent", "Ложных сообщений")],
-    "groups": [("t95", "T95, с")],
-    "fire": [("evacuated_share", "Вышло, %"), ("victims", "Жертв")],
+    "knowledge": MAIN_PLOTS, "groups": MAIN_PLOTS, "lies": MAIN_PLOTS, "trust": MAIN_PLOTS,
+    "fire": [EVACUATED, ("victims", "Жертв")],
 }
-# расшифровка частей имени варианта: k030 -> «знают все: 30 %»
+# метрики, которые бывают nan (вышли не все): у них подписываем число прогонов
+TIME_METRICS = ("t95", "t100")
+# расшифровка частей имени варианта: k030 -> «знают все 30 %»
 VARIANT_WORDS = {
-    "k": "знают все {} %", "c": "заражение {}", "p": "паникёров {} %", "g": "в группах {} %",
-    "w": "ждут {} с", "tr": "доверие слухам {}", "sk": "скептиков {} %",
+    "k": "знают все {} %", "g": "в группах {} %", "p": "паникёров {} %",
+    "tr": "доверие слухам {}", "sk": "скептиков {} %",
 }
-VARIANT_NAMES = {
-    "off": "выкл.", "on": "вкл.", "ex": "преувеличение", "deny": "отрицание",
-    "both": "оба вида лжи", "a": "у A", "b": "у B", "mid": "посреди коридора",
-}
+VARIANT_NAMES = {"a": "у A", "b": "у B", "mid": "посреди коридора"}
 # доли в долях единицы, а не в процентах
-FRACTION_TOKENS = ("c", "tr")
+FRACTION_TOKENS = ("tr",)
 TEXT = "#191919"
+MUTED = "#6b6b6b"
 GRID = "#e5e5e5"
 
 
@@ -84,8 +92,42 @@ def style(ax, title, xlabel, ylabel):
         ax.spines[side].set_visible(False)
 
 
+def save(fig, out):
+    """Сохранить и закрыть рисунок."""
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+
+
+def stats_by(data, key, metric):
+    """Среднее, std, сколько прогонов с числом (count) и всего прогонов (runs) по key."""
+    grouped = data.groupby(key)[metric]
+    stats = grouped.agg(["mean", "std", "count"])
+    stats["runs"] = grouped.size()
+    return stats
+
+
+def note_runs(ax, xs, stats, metric):
+    """Подписать над точкой, по скольким прогонам среднее, если не по всем: «6/10».
+
+    Если T95 нет ни в одном прогоне, точки нет вовсе, а подпись «0/10» стоит у нуля.
+    """
+    if metric not in TIME_METRICS:
+        return
+    for x, (_, row) in zip(xs, stats.iterrows()):
+        if row["count"] < row["runs"]:
+            y = 0 if row["count"] == 0 else row["mean"] + np.nan_to_num(row["std"])
+            ax.annotate(f"{int(row['count'])}/{int(row['runs'])}", (x, y),
+                        textcoords="offset points", xytext=(0, 4), ha="center",
+                        fontsize=8, color=MUTED)
+
+
 def summarize(df):
-    """Среднее, std, число прогонов и полуширина 95 % доверительного интервала по конфигам."""
+    """Среднее, std, число прогонов и полуширина 95 % доверительного интервала по конфигам.
+
+    count — по скольким прогонам посчитано среднее: у T95 и T100 он меньше числа прогонов,
+    если в части прогонов вышли не все (там nan, и pandas их пропускает).
+    """
     keys = ["series", "config", "mechanism", "n_agents", "blocked"]
     df = df.assign(blocked=df["blocked"].fillna(""))
     metrics = [m for m in METRICS if m in df]   # в старых CSV новых колонок нет
@@ -96,74 +138,121 @@ def summarize(df):
         n = table[(metric, "count")]
         table[(metric, "ci95")] = 1.96 * table[(metric, "std")] / np.sqrt(n)
     table.columns = [f"{m}_{s}" for m, s in table.columns]
+    table.insert(0, "runs", grouped.size())
     return table.reset_index()
 
 
-def plot_vs_agents(df, series, metric, ylabel, out):
+def mean_std(values, unit, digits=0):
+    """«среднее ± std единица»; std не пишется, если значение одно."""
+    values = values.dropna()
+    if values.empty:
+        return "—"
+    text = f"{values.mean():.{digits}f}"
+    if len(values) > 1:
+        text += f" ± {values.std():.{digits}f}"
+    return f"{text} {unit}".strip()
+
+
+def text_table(df):
+    """Таблица для записки: по строке на конфиг, значения уже записаны текстом.
+
+    У T95 и T100 в скобках — по скольким прогонам из всех посчитано среднее, например
+    «177 ± 31 с (6 из 10)»: иначе кажется, что среднее по всем прогонам.
+    """
+    rows = []
+    keys = ["series", "config", "mechanism", "n_agents"]
+    for (series, config, mech, n), runs in df.groupby(keys, sort=False):
+        row = {"series": series, "config": config, "mechanism": mech, "n_agents": n,
+               "runs": len(runs)}
+        for metric in TIME_METRICS:
+            count = runs[metric].notna().sum()
+            row[metric] = f"{mean_std(runs[metric], 'с')} ({count} из {len(runs)})"
+        row["evacuated"] = mean_std(runs["evacuated_share"], "%", 1)
+        row["victims"] = mean_std(runs["victims"], "", 1)
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def plot_vs_agents(df, series, metric, ylabel, out, mechanisms=None):
     """Линии «метрика от числа агентов» по механизмам, усы — стандартное отклонение."""
     data = df[df["series"] == series]
+    if mechanisms is not None:
+        data = data[data["mechanism"].isin(mechanisms)]
     if data.empty:
         return
     fig, ax = plt.subplots(figsize=(6, 4))
-    for mech, group in data.groupby("mechanism"):
-        stats = group.groupby("n_agents")[metric].agg(["mean", "std"]).reset_index()
-        ax.errorbar(stats["n_agents"], stats["mean"], yerr=stats["std"],
-                    label=NAMES.get(mech, mech), color=COLORS.get(mech), linewidth=2,
+    for mech in [m for m in COLORS if m in set(data["mechanism"])]:
+        stats = stats_by(data[data["mechanism"] == mech], "n_agents", metric)
+        ax.errorbar(stats.index, stats["mean"], yerr=stats["std"],
+                    label=NAMES[mech], color=COLORS[mech], linewidth=2,
                     marker="o", markersize=7, capsize=4)
+        note_runs(ax, stats.index, stats, metric)
     style(ax, f"{ylabel}: {TITLES.get(series, series)}", "Число агентов", ylabel)
     ax.set_xticks(sorted(data["n_agents"].unique()))
     ax.legend(frameon=False)
-    fig.tight_layout()
-    fig.savefig(out, dpi=150)
-    plt.close(fig)
+    save(fig, out)
 
 
 def plot_exits(df, series, out, n_agents=200):
-    """Столбцы: сколько людей в среднем вышло через каждый выход, по механизмам."""
+    """Столбцы: сколько людей в среднем вышло через каждый выход, по механизмам, усы — std."""
     data = df[(df["series"] == series) & (df["n_agents"] == n_agents)]
     exit_cols = [c for c in df.columns if c.startswith("exit_") and c != "exit_cv"]
     if data.empty or not exit_cols:
         return
-    means = data.groupby("mechanism")[exit_cols].mean()
+    grouped = data.groupby("mechanism")[exit_cols]
+    means, stds = grouped.mean(), grouped.std().fillna(0)
     mechs = [m for m in COLORS if m in means.index]
     x = np.arange(len(exit_cols))
     width = 0.8 / len(mechs)
     fig, ax = plt.subplots(figsize=(6, 4))
     for i, mech in enumerate(mechs):
         ax.bar(x + i * width, means.loc[mech, exit_cols], width * 0.92,
+               yerr=stds.loc[mech, exit_cols], capsize=3,
                color=COLORS[mech], label=NAMES[mech])
     ax.set_xticks(x + width * (len(mechs) - 1) / 2, [c.removeprefix("exit_") for c in exit_cols])
     style(ax, f"Загрузка выходов, {n_agents} агентов: {TITLES.get(series, series)}",
           "Выход", "Вышло человек (среднее)")
     ax.legend(frameon=False)
-    fig.tight_layout()
-    fig.savefig(out, dpi=150)
-    plt.close(fig)
+    save(fig, out)
 
 
-def plot_coord(df, out):
-    """Время эвакуации от числа информаторов и от доли проводников (два графика рядом)."""
+def coord_param(config):
+    """Что меняется в конфиге coord: coord_combined_i4 -> ("i", 4), _g05 -> ("g", 5)."""
+    token = config.rsplit("_", 1)[-1]
+    return token[0], int(token[1:])
+
+
+def plot_coord(df, metric, ylabel, out):
+    """Метрика от числа информаторов (слева) и от доли проводников (справа).
+
+    Слева — информаторы и combined при 5 % проводников, справа — проводники и combined при
+    4 информаторах.
+    """
     data = df[df["series"] == "coord"]
     if data.empty:
         return
-    # параметр — последнее число в имени конфига: coord_informers_4 -> 4
-    data = data.assign(param=data["config"].str.rsplit("_", n=1).str[-1].astype(float))
-    mechs = [m for m in ("informers", "guides") if m in set(data["mechanism"])]
-    fig, axes = plt.subplots(1, len(mechs), figsize=(5 * len(mechs), 4), squeeze=False)
-    xlabels = {"informers": "Число информаторов", "guides": "Доля проводников, %"}
-    for ax, mech in zip(axes[0], mechs):
-        stats = data[data["mechanism"] == mech].groupby("param")["t95"].agg(["mean", "std"])
-        ax.errorbar(stats.index, stats["mean"], yerr=stats["std"], color=COLORS[mech],
-                    linewidth=2, marker="o", markersize=7, capsize=4)
-        ax.set_xticks(stats.index)
-        style(ax, f"{NAMES[mech].capitalize()}, главный выход закрыт", xlabels[mech], "T95, с")
-    fig.tight_layout()
-    fig.savefig(out, dpi=150)
-    plt.close(fig)
+    params = [coord_param(c) for c in data["config"]]
+    data = data.assign(kind=[k for k, _ in params], param=[v for _, v in params])
+    panels = [("i", "Число информаторов", ("informers", "combined")),
+              ("g", "Доля проводников, %", ("guides", "combined"))]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    for ax, (kind, xlabel, mechs) in zip(axes, panels):
+        part = data[data["kind"] == kind]
+        for mech in mechs:
+            stats = stats_by(part[part["mechanism"] == mech], "param", metric)
+            if stats.empty:
+                continue
+            ax.errorbar(stats.index, stats["mean"], yerr=stats["std"], color=COLORS[mech],
+                        label=NAMES[mech], linewidth=2, marker="o", markersize=7, capsize=4)
+            note_runs(ax, stats.index, stats, metric)
+        ax.set_xticks(sorted(part["param"].unique()))
+        style(ax, f"{ylabel}: {TITLES['coord']}", xlabel, ylabel)
+        ax.legend(frameon=False)
+    save(fig, out)
 
 
 def variant_of(config, mechanism):
-    """Вариант серии из имени конфига: rumors_informers_p010_ex -> p010_ex."""
+    """Вариант серии из имени конфига: lies_informers_p010 -> p010."""
     parts = config.split("_")
     rest = parts[1:]
     if rest and rest[0] == mechanism:
@@ -172,7 +261,7 @@ def variant_of(config, mechanism):
 
 
 def variant_label(variant):
-    """Подпись варианта по-русски: p010_ex -> «паникёров 10 %, преувеличение»."""
+    """Подпись варианта по-русски: p010 -> «паникёров 10 %»."""
     words = []
     for token in variant.split("_"):
         if token in VARIANT_NAMES:
@@ -197,7 +286,7 @@ def plot_variants(df, series, metric, ylabel, out):
     Варианты идут в том порядке, в каком их прогнал run_batch.py (по алфавиту имён).
     """
     data = df[df["series"] == series]
-    if data.empty or metric not in data or data[metric].isna().all():
+    if data.empty or metric not in data:
         return
     data = data.assign(variant=[variant_of(c, m) for c, m in
                                 zip(data["config"], data["mechanism"])])
@@ -205,20 +294,24 @@ def plot_variants(df, series, metric, ylabel, out):
     mechs = [m for m in COLORS if m in set(data["mechanism"])]
     width = 0.8 / len(mechs)
     x = np.arange(len(variants))
-    fig, ax = plt.subplots(figsize=(max(6, 1.1 * len(variants) + 2), 4.5))
+    fig, ax = plt.subplots(figsize=(max(6, 1.3 * len(variants) + 2), 4.5))
     for i, mech in enumerate(mechs):
-        stats = (data[data["mechanism"] == mech].groupby("variant")[metric]
-                 .agg(["mean", "std"]).reindex(variants))
-        ax.bar(x + i * width, stats["mean"], width * 0.92, yerr=stats["std"].fillna(0),
+        stats = stats_by(data[data["mechanism"] == mech], "variant", metric).reindex(variants)
+        stats = stats.dropna(subset=["runs"])
+        xs = x[[variants.index(v) for v in stats.index]] + i * width
+        ax.bar(xs, stats["mean"], width * 0.92, yerr=stats["std"].fillna(0),
                color=COLORS[mech], label=NAMES[mech], capsize=3)
+        note_runs(ax, xs, stats, metric)
     ax.set_xticks(x + width * (len(mechs) - 1) / 2, [variant_label(v) for v in variants],
                   rotation=30 if len(variants) > 4 else 0, ha="right" if len(variants) > 4
                   else "center")
+    # все метрики не меньше 0; рамка по x — чтобы подпись «0/10» у пустого столбца была видна
+    ax.set_ylim(bottom=0)
+    ax.set_xlim(x[0] - 0.3, x[-1] + 0.9)
     style(ax, f"{ylabel}: {TITLES.get(series, series)}", "", ylabel)
-    ax.legend(frameon=False)
-    fig.tight_layout()
-    fig.savefig(out, dpi=150)
-    plt.close(fig)
+    # легенда справа от графика: столбцы доли вышедших доходят до 100 % и закрыли бы её
+    ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(1, 1))
+    save(fig, out)
 
 
 def find_config(stem, configs_dir):
@@ -251,7 +344,7 @@ def plot_heatmap(path, configs_dir, out):
 
 
 def main(argv=None):
-    """Прочитать CSV и сохранить графики в results/."""
+    """Прочитать CSV и сохранить графики и таблицы в results/plots/."""
     parser = argparse.ArgumentParser(description="Графики по результатам прогонов")
     parser.add_argument("--csv", type=Path, default=Path("results/runs.csv"))
     parser.add_argument("--out", type=Path, default=Path("results/plots"))
@@ -266,28 +359,23 @@ def main(argv=None):
     args.out.mkdir(parents=True, exist_ok=True)
 
     summarize(df).to_csv(args.out / "summary.csv", index=False)
-    # графики «от числа агентов» — только для серий, где число агентов меняется
-    varying = df.groupby("series")["n_agents"].nunique()
-    for series in sorted(set(varying[varying > 1].index) - set(VARIANT_PLOTS)):
-        plot_vs_agents(df, series, "t95", "T95, с", args.out / f"{series}_t95.png")
-        plot_vs_agents(df, series, "t100", "T100, с", args.out / f"{series}_t100.png")
+    # utf-8-sig: так Excel открывает русские буквы без перекодировки
+    text_table(df).to_csv(args.out / "table.csv", index=False, encoding="utf-8-sig")
+    for series in AGENT_SERIES:
+        for metric, ylabel in MAIN_PLOTS:
+            plot_vs_agents(df, series, metric, ylabel, args.out / f"{series}_{metric}.png")
         plot_exits(df, series, args.out / f"{series}_exits.png")
-        # если в каких-то прогонах вышли не все, T95 и T100 там не определены:
-        # тогда отдельно показываем, какая доля людей вообще вышла
-        if (df.loc[df["series"] == series, "evacuated_share"] < 100).any():
-            plot_vs_agents(df, series, "evacuated_share", "Вышло, %",
-                           args.out / f"{series}_evacuated.png")
-        if (df.loc[df["series"] == series, "messages"] > 0).any():
-            plot_vs_agents(df[df["mechanism"] == "informers"], series, "messages",
-                           "Сообщений", args.out / f"{series}_messages.png")
-    plot_coord(df, args.out / "coord_t95.png")
+        plot_vs_agents(df, series, "messages", "Сообщений информаторов",
+                       args.out / f"{series}_messages.png", ("informers", "combined"))
+    for metric, ylabel in MAIN_PLOTS:
+        plot_coord(df, metric, ylabel, args.out / f"coord_{metric}.png")
     for series, plots in VARIANT_PLOTS.items():
         for metric, ylabel in plots:
             plot_variants(df, series, metric, ylabel, args.out / f"{series}_{metric}.png")
 
     for path in sorted((args.csv.parent / "heatmaps").glob("*.npy")):
         plot_heatmap(path, args.configs, args.out / f"heatmap_{path.stem}.png")
-    print(f"Графики и summary.csv сохранены в {args.out}")
+    print(f"Графики, summary.csv и table.csv сохранены в {args.out}")
 
 
 if __name__ == "__main__":
