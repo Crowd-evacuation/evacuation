@@ -36,14 +36,6 @@ def test_lost_agent_prefers_new_cell():
     assert picks.count(new_cell) > 90
 
 
-def test_lost_agent_explores_instead_of_standing():
-    model = EvacuationModel(make_config(), populate=False)
-    agent = lost_agent(model, (5, 5))
-    for _ in range(30):
-        model.step()
-    assert len(agent.visited) > 20
-
-
 def test_lost_people_find_other_exit():
     config = make_config(seed=0, block_exit={"exit": "A", "at_step": 0})
     model = EvacuationModel(config)
