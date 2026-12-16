@@ -1,0 +1,117 @@
+﻿series,config,mechanism,n_agents,runs,t95,t100,evacuated,victims
+blocked,blocked_baseline_100,baseline,100,10,— (0 из 10),— (0 из 10),66.8 ± 3.6 %,0.0 ± 0.0
+blocked,blocked_baseline_200,baseline,200,10,— (0 из 10),— (0 из 10),68.8 ± 4.4 %,0.0 ± 0.0
+blocked,blocked_baseline_400,baseline,400,10,— (0 из 10),— (0 из 10),70.2 ± 2.8 %,0.0 ± 0.0
+blocked,blocked_combined_100,combined,100,10,127 ± 5 с (10 из 10),144 ± 6 с (6 из 10),99.4 ± 0.8 %,0.0 ± 0.0
+blocked,blocked_combined_200,combined,200,10,139 ± 7 с (10 из 10),166 ± 26 с (6 из 10),99.7 ± 0.6 %,0.0 ± 0.0
+blocked,blocked_combined_400,combined,400,10,180 ± 8 с (10 из 10),342 ± 148 с (3 из 10),99.3 ± 0.7 %,0.0 ± 0.0
+blocked,blocked_guides_100,guides,100,10,— (0 из 10),— (0 из 10),86.8 ± 4.0 %,0.0 ± 0.0
+blocked,blocked_guides_200,guides,200,10,153 ± 4 с (4 из 10),— (0 из 10),94.1 ± 3.6 %,0.0 ± 0.0
+blocked,blocked_guides_400,guides,400,10,188 ± 6 с (7 из 10),— (0 из 10),95.5 ± 1.9 %,0.0 ± 0.0
+blocked,blocked_informers_100,informers,100,10,131 ± 6 с (10 из 10),217 ± 76 с (6 из 10),99.4 ± 0.8 %,0.0 ± 0.0
+blocked,blocked_informers_200,informers,200,10,151 ± 24 с (10 из 10),299 ± 126 с (2 из 10),99.0 ± 0.6 %,0.0 ± 0.0
+blocked,blocked_informers_400,informers,400,10,204 ± 40 с (10 из 10),— (0 из 10),98.5 ± 0.8 %,0.0 ± 0.0
+coord,coord_combined_g02,combined,200,10,140 ± 5 с (10 из 10),230 ± 52 с (5 из 10),99.7 ± 0.4 %,0.0 ± 0.0
+coord,coord_combined_g05,combined,200,10,139 ± 7 с (10 из 10),166 ± 26 с (6 из 10),99.7 ± 0.6 %,0.0 ± 0.0
+coord,coord_combined_g10,combined,200,10,137 ± 5 с (10 из 10),201 ± 86 с (7 из 10),99.8 ± 0.2 %,0.0 ± 0.0
+coord,coord_combined_i2,combined,200,10,147 ± 7 с (10 из 10),201 ± 54 с (6 из 10),99.7 ± 0.4 %,0.0 ± 0.0
+coord,coord_combined_i4,combined,200,10,139 ± 7 с (10 из 10),166 ± 26 с (6 из 10),99.7 ± 0.6 %,0.0 ± 0.0
+coord,coord_combined_i8,combined,200,10,135 ± 4 с (10 из 10),187 ± 50 с (7 из 10),99.7 ± 0.5 %,0.0 ± 0.0
+coord,coord_guides_g02,guides,200,10,161 ± 4 с (2 из 10),— (0 из 10),90.7 ± 5.7 %,0.0 ± 0.0
+coord,coord_guides_g05,guides,200,10,153 ± 4 с (4 из 10),— (0 из 10),94.1 ± 3.6 %,0.0 ± 0.0
+coord,coord_guides_g10,guides,200,10,149 ± 9 с (9 из 10),— (0 из 10),96.7 ± 2.0 %,0.0 ± 0.0
+coord,coord_informers_i2,informers,200,10,184 ± 77 с (10 из 10),166 с (1 из 10),98.5 ± 1.4 %,0.0 ± 0.0
+coord,coord_informers_i4,informers,200,10,151 ± 24 с (10 из 10),299 ± 126 с (2 из 10),99.0 ± 0.6 %,0.0 ± 0.0
+coord,coord_informers_i8,informers,200,10,144 ± 5 с (10 из 10),297 ± 51 с (3 из 10),99.5 ± 0.5 %,0.0 ± 0.0
+fire,fire_baseline_a,baseline,200,10,124 ± 9 с (3 из 10),— (0 из 10),93.8 ± 2.4 %,12.5 ± 4.7
+fire,fire_baseline_b,baseline,200,10,99 ± 4 с (7 из 10),130 ± 5 с (3 из 10),92.1 ± 13.2 %,15.6 ± 26.3
+fire,fire_baseline_mid,baseline,200,10,473 ± 398 с (3 из 10),— (0 из 10),94.2 ± 2.2 %,10.4 ± 3.8
+fire,fire_combined_a,combined,200,10,104 ± 21 с (3 из 10),— (0 из 10),92.2 ± 6.8 %,15.7 ± 13.6
+fire,fire_combined_b,combined,200,10,81 ± 4 с (9 из 10),102 ± 6 с (6 из 10),98.5 ± 4.2 %,3.1 ± 8.4
+fire,fire_combined_mid,combined,200,10,86 ± 19 с (10 из 10),286 ± 255 с (4 из 10),99.0 ± 1.1 %,1.2 ± 1.3
+fire,fire_guides_a,guides,200,10,121 ± 17 с (7 из 10),— (0 из 10),95.5 ± 5.6 %,8.9 ± 11.1
+fire,fire_guides_b,guides,200,10,87 ± 6 с (8 из 10),124 ± 11 с (4 из 10),96.8 ± 5.9 %,6.2 ± 11.8
+fire,fire_guides_mid,guides,200,10,86 ± 11 с (10 из 10),117 ± 2 с (3 из 10),98.4 ± 1.6 %,3.2 ± 3.1
+fire,fire_informers_a,informers,200,10,112 ± 14 с (4 из 10),— (0 из 10),94.7 ± 2.2 %,10.7 ± 4.3
+fire,fire_informers_b,informers,200,10,86 ± 4 с (10 из 10),102 ± 5 с (7 из 10),99.5 ± 1.4 %,1.1 ± 2.8
+fire,fire_informers_mid,informers,200,10,141 ± 116 с (9 из 10),218 ± 238 с (5 из 10),98.0 ± 2.3 %,2.6 ± 3.3
+groups,groups_baseline_g000,baseline,200,10,96 ± 4 с (10 из 10),127 ± 5 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_baseline_g020,baseline,200,10,95 ± 3 с (10 из 10),124 ± 6 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_baseline_g050,baseline,200,10,97 ± 6 с (10 из 10),121 ± 8 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_combined_g000,combined,200,10,80 ± 4 с (10 из 10),99 ± 5 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_combined_g020,combined,200,10,82 ± 5 с (10 из 10),98 ± 6 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_combined_g050,combined,200,10,87 ± 6 с (10 из 10),99 ± 7 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_guides_g000,guides,200,10,83 ± 5 с (10 из 10),120 ± 8 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_guides_g020,guides,200,10,86 ± 6 с (10 из 10),119 ± 11 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_guides_g050,guides,200,10,90 ± 7 с (10 из 10),114 ± 14 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_informers_g000,informers,200,10,83 ± 3 с (10 из 10),102 ± 6 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_informers_g020,informers,200,10,86 ± 5 с (10 из 10),101 ± 6 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+groups,groups_informers_g050,informers,200,10,93 ± 6 с (10 из 10),105 ± 6 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+knowledge,knowledge_baseline_k000,baseline,200,10,— (0 из 10),— (0 из 10),11.7 ± 2.3 %,0.0 ± 0.0
+knowledge,knowledge_baseline_k030,baseline,200,10,— (0 из 10),— (0 из 10),39.6 ± 3.3 %,0.0 ± 0.0
+knowledge,knowledge_baseline_k065,baseline,200,10,— (0 из 10),— (0 из 10),68.8 ± 4.4 %,0.0 ± 0.0
+knowledge,knowledge_baseline_k100,baseline,200,10,147 ± 3 с (10 из 10),157 ± 4 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+knowledge,knowledge_combined_k000,combined,200,10,140 ± 5 с (10 из 10),187 ± 68 с (6 из 10),99.5 ± 0.9 %,0.0 ± 0.0
+knowledge,knowledge_combined_k030,combined,200,10,140 ± 5 с (10 из 10),220 ± 78 с (5 из 10),99.5 ± 0.6 %,0.0 ± 0.0
+knowledge,knowledge_combined_k065,combined,200,10,139 ± 7 с (10 из 10),166 ± 26 с (6 из 10),99.7 ± 0.6 %,0.0 ± 0.0
+knowledge,knowledge_combined_k100,combined,200,10,138 ± 6 с (10 из 10),152 ± 8 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+knowledge,knowledge_guides_k000,guides,200,10,— (0 из 10),— (0 из 10),84.4 ± 5.5 %,0.0 ± 0.0
+knowledge,knowledge_guides_k030,guides,200,10,— (0 из 10),— (0 из 10),88.5 ± 3.8 %,0.0 ± 0.0
+knowledge,knowledge_guides_k065,guides,200,10,153 ± 4 с (4 из 10),— (0 из 10),94.1 ± 3.6 %,0.0 ± 0.0
+knowledge,knowledge_guides_k100,guides,200,10,144 ± 5 с (10 из 10),165 ± 13 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+knowledge,knowledge_informers_k000,informers,200,10,150 ± 22 с (10 из 10),168 ± 31 с (8 из 10),99.7 ± 0.7 %,0.0 ± 0.0
+knowledge,knowledge_informers_k030,informers,200,10,159 ± 43 с (10 из 10),237 ± 60 с (3 из 10),99.0 ± 1.1 %,0.0 ± 0.0
+knowledge,knowledge_informers_k065,informers,200,10,151 ± 24 с (10 из 10),299 ± 126 с (2 из 10),99.0 ± 0.6 %,0.0 ± 0.0
+knowledge,knowledge_informers_k100,informers,200,10,140 ± 3 с (10 из 10),151 ± 7 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+lies,lies_baseline_p000,baseline,400,10,— (0 из 10),— (0 из 10),70.2 ± 2.8 %,0.0 ± 0.0
+lies,lies_baseline_p010,baseline,400,10,— (0 из 10),— (0 из 10),48.7 ± 9.7 %,0.0 ± 0.0
+lies,lies_baseline_p020,baseline,400,10,— (0 из 10),— (0 из 10),50.2 ± 9.0 %,0.0 ± 0.0
+lies,lies_baseline_p030,baseline,400,10,— (0 из 10),— (0 из 10),54.4 ± 8.9 %,0.0 ± 0.0
+lies,lies_combined_p000,combined,400,10,179 ± 8 с (10 из 10),359 ± 125 с (4 из 10),99.5 ± 0.6 %,0.0 ± 0.0
+lies,lies_combined_p010,combined,400,10,234 ± 120 с (5 из 10),— (0 из 10),94.0 ± 4.6 %,0.0 ± 0.0
+lies,lies_combined_p020,combined,400,10,287 ± 167 с (6 из 10),— (0 из 10),94.7 ± 4.1 %,0.0 ± 0.0
+lies,lies_combined_p030,combined,400,10,297 ± 251 с (7 из 10),— (0 из 10),95.7 ± 3.2 %,0.0 ± 0.0
+lies,lies_guides_p000,guides,400,10,189 ± 6 с (7 из 10),— (0 из 10),95.5 ± 1.9 %,0.0 ± 0.0
+lies,lies_guides_p010,guides,400,10,— (0 из 10),— (0 из 10),48.3 ± 9.1 %,0.0 ± 0.0
+lies,lies_guides_p020,guides,400,10,— (0 из 10),— (0 из 10),48.3 ± 7.4 %,0.0 ± 0.0
+lies,lies_guides_p030,guides,400,10,— (0 из 10),— (0 из 10),49.0 ± 6.7 %,0.0 ± 0.0
+lies,lies_informers_p000,informers,400,10,204 ± 40 с (10 из 10),— (0 из 10),98.5 ± 0.8 %,0.0 ± 0.0
+lies,lies_informers_p010,informers,400,10,239 ± 91 с (9 из 10),— (0 из 10),97.5 ± 1.6 %,0.0 ± 0.0
+lies,lies_informers_p020,informers,400,10,225 ± 44 с (7 из 10),— (0 из 10),96.4 ± 1.7 %,0.0 ± 0.0
+lies,lies_informers_p030,informers,400,10,286 ± 119 с (8 из 10),— (0 из 10),96.6 ± 2.0 %,0.0 ± 0.0
+scale,scale_baseline_100,baseline,100,10,95 ± 7 с (10 из 10),124 ± 11 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_baseline_200,baseline,200,10,96 ± 4 с (10 из 10),127 ± 5 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_baseline_400,baseline,400,10,125 ± 7 с (10 из 10),139 ± 7 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_combined_100,combined,100,10,79 ± 4 с (10 из 10),96 ± 10 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_combined_200,combined,200,10,80 ± 4 с (10 из 10),99 ± 5 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_combined_400,combined,400,10,89 ± 2 с (10 из 10),100 ± 5 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_guides_100,guides,100,10,87 ± 9 с (10 из 10),116 ± 14 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_guides_200,guides,200,10,83 ± 5 с (10 из 10),120 ± 8 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_guides_400,guides,400,10,96 ± 6 с (10 из 10),115 ± 10 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_informers_100,informers,100,10,82 ± 3 с (10 из 10),97 ± 9 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_informers_200,informers,200,10,83 ± 3 с (10 из 10),102 ± 6 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+scale,scale_informers_400,informers,400,10,95 ± 3 с (10 из 10),107 ± 4 с (10 из 10),100.0 ± 0.0 %,0.0 ± 0.0
+trust,trust_baseline_sk010,baseline,400,10,— (0 из 10),— (0 из 10),57.0 ± 8.5 %,0.0 ± 0.0
+trust,trust_baseline_sk030,baseline,400,10,— (0 из 10),— (0 из 10),66.6 ± 5.7 %,0.0 ± 0.0
+trust,trust_baseline_sk050,baseline,400,10,— (0 из 10),— (0 из 10),64.9 ± 5.9 %,0.0 ± 0.0
+trust,trust_baseline_tr000,baseline,400,10,— (0 из 10),— (0 из 10),39.5 ± 5.6 %,0.0 ± 0.0
+trust,trust_baseline_tr050,baseline,400,10,— (0 из 10),— (0 из 10),50.2 ± 9.0 %,0.0 ± 0.0
+trust,trust_baseline_tr100,baseline,400,10,— (0 из 10),— (0 из 10),50.2 ± 9.0 %,0.0 ± 0.0
+trust,trust_combined_sk010,combined,400,10,298 ± 189 с (3 из 10),— (0 из 10),92.8 ± 3.2 %,0.0 ± 0.0
+trust,trust_combined_sk030,combined,400,10,— (0 из 10),— (0 из 10),89.8 ± 2.2 %,0.0 ± 0.0
+trust,trust_combined_sk050,combined,400,10,— (0 из 10),— (0 из 10),84.5 ± 1.5 %,0.0 ± 0.0
+trust,trust_combined_tr000,combined,400,10,387 ± 173 с (6 из 10),416 ± 194 с (5 из 10),84.8 ± 19.7 %,0.0 ± 0.0
+trust,trust_combined_tr050,combined,400,10,245 ± 97 с (7 из 10),489 с (1 из 10),95.7 ± 3.4 %,0.0 ± 0.0
+trust,trust_combined_tr100,combined,400,10,227 ± 113 с (6 из 10),— (0 из 10),93.9 ± 5.1 %,0.0 ± 0.0
+trust,trust_guides_sk010,guides,400,10,— (0 из 10),— (0 из 10),52.0 ± 8.9 %,0.0 ± 0.0
+trust,trust_guides_sk030,guides,400,10,— (0 из 10),— (0 из 10),67.1 ± 10.7 %,0.0 ± 0.0
+trust,trust_guides_sk050,guides,400,10,— (0 из 10),— (0 из 10),72.0 ± 4.2 %,0.0 ± 0.0
+trust,trust_guides_tr000,guides,400,10,— (0 из 10),— (0 из 10),54.4 ± 9.9 %,0.0 ± 0.0
+trust,trust_guides_tr050,guides,400,10,— (0 из 10),— (0 из 10),48.3 ± 7.4 %,0.0 ± 0.0
+trust,trust_guides_tr100,guides,400,10,— (0 из 10),— (0 из 10),48.3 ± 7.4 %,0.0 ± 0.0
+trust,trust_informers_sk010,informers,400,10,385 ± 286 с (5 из 10),— (0 из 10),94.5 ± 2.3 %,0.0 ± 0.0
+trust,trust_informers_sk030,informers,400,10,— (0 из 10),— (0 из 10),90.0 ± 1.5 %,0.0 ± 0.0
+trust,trust_informers_sk050,informers,400,10,— (0 из 10),— (0 из 10),82.2 ± 4.3 %,0.0 ± 0.0
+trust,trust_informers_tr000,informers,400,10,— (0 из 10),— (0 из 10),73.0 ± 4.8 %,0.0 ± 0.0
+trust,trust_informers_tr050,informers,400,10,277 ± 154 с (10 из 10),— (0 из 10),97.2 ± 0.9 %,0.0 ± 0.0
+trust,trust_informers_tr100,informers,400,10,281 ± 132 с (8 из 10),— (0 из 10),96.6 ± 2.1 %,0.0 ± 0.0
