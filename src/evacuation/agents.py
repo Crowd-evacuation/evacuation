@@ -247,13 +247,13 @@ class Evacuee:
         self.known_exits.add(nearest.target_exit)
         self.target_exit = nearest.target_exit
 
-    # время реакции
-
     def has_safer(self, exit_id):
         """Выход опасный, а у агента уже есть цель без огня: за проводником туда не идём."""
         return (exit_id in self.known_dangerous and not self.ignores_fire()
                 and self.target_exit is not None
                 and self.target_exit not in self.known_dangerous)
+
+    # время реакции
 
     def notice_signals(self):
         """Пока стоит: видимые сигналы каждый шаг сокращают оставшееся ожидание."""
@@ -275,8 +275,11 @@ class Evacuee:
         """Умножить оставшееся ожидание на factor, но не меньше premove_min_reaction.
 
         Если ожидание и так короче минимума, оно не меняется. Вся группа трогается вместе,
-        поэтому новое время старта получают и остальные члены группы.
+        поэтому новое время старта получают и остальные члены группы. Проводник и группа с
+        проводником трогаются ровно через guide_start, сигналы их ожидание не сокращают.
         """
+        if self.is_guide or any(member.is_guide for member in self.group_members()):
+            return
         cfg = self.model.config
         now = self.model.step_count
         left = self.start_step - now
@@ -435,7 +438,8 @@ class Evacuee:
         """Принять сообщение информатора или слух.
 
         Сообщение с весом 0 (скептик) пропускается целиком: даже о новом выходе агент из
-        него не узнаёт. Новое сообщение информатора сокращает время реакции (кроме скептика).
+        него не узнаёт. Новое сообщение информатора сокращает время реакции (кроме скептика,
+        проводника и группы с проводником, см. shorten_wait).
         """
         if message.type != EXIT_STATUS:
             return
