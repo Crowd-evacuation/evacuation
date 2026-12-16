@@ -12,6 +12,7 @@
 import argparse
 import csv
 import json
+import tempfile
 import time
 from pathlib import Path
 
@@ -168,7 +169,7 @@ def _exit_truth(mask_path):
 
 
 def _save_temp(image):
-    path = Path("/tmp/plan_net_eval.png")
+    path = Path(tempfile.gettempdir()) / "plan_net_eval.png"
     Image.fromarray(image).save(path)
     return path
 

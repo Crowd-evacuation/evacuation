@@ -275,6 +275,22 @@ def test_setup_wall_by_two_clicks_is_kept_on_start_and_restart():
     assert session.walls and (session.preview.grid[1:8, 20] == 1).all()
 
 
+def test_setup_exit_by_two_clicks_is_kept_on_start():
+    session = Session(BASE)
+    session.click_setup((8, 8), "exit_add")
+    session.click_setup((8, 10), "exit_add")
+    assert not session.error
+    assert (8, 8) in session.preview.exit_of_cell
+    assert (8, 10) in session.preview.exit_of_cell
+    assert session.preview.exit_of_cell[(8, 8)] == session.preview.exit_of_cell[(8, 10)]
+    session.apply_form({"n_agents": 10})
+    assert session.start()
+    assert (8, 9) in session.model.exit_of_cell
+    session.click_run((8, 8), "exit_remove")
+    session.click_run((8, 10), "exit_remove")
+    assert (8, 8) not in session.model.exit_of_cell
+
+
 def test_setup_wall_removal_and_errors():
     session = Session(BASE)
     session.click_setup((4, 10), "wall_remove")

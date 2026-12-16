@@ -96,7 +96,7 @@ def test_svg_door_covers_wall(tmp_path):
     assert mask[15, 75] == 3
 
 
-def test_net_sheet_validates_and_people_leave(monkeypatch):
+def test_net_sheet_validates_and_people_leave(monkeypatch, tmp_path):
     def fake(rgb, cfg=None, predict=None):
         labels = np.zeros(rgb.shape[:2], dtype=np.uint8)
         labels[rgb.max(axis=2) < 80] = 1
@@ -105,7 +105,7 @@ def test_net_sheet_validates_and_people_leave(monkeypatch):
     monkeypatch.setattr("evacuation.plan_net.segment.weights_ready", lambda cfg=None: True)
     monkeypatch.setattr("evacuation.plan_net.segment.segment_image", fake)
     image = photo_to_map(gost_sheet(), engine="net", length_m=40)
-    path = Path("/tmp/plan_net_sheet.png")
+    path = tmp_path / "plan_net_sheet.png"
     Image.fromarray(image).save(path)
     grid, exits = load_map(path)
     validate_map(grid, exits)
@@ -120,9 +120,9 @@ def test_auto_matches_classic_without_weights(monkeypatch):
 
 
 @pytest.mark.skipif(not ONNX.is_file(), reason="нет models/plan_net.onnx")
-def test_holdout_onnx_runs():
+def test_holdout_onnx_runs(tmp_path):
     image = photo_to_map(HOLDOUT, engine="net", length_m=100)
-    path = Path("/tmp/plan_net_holdout.png")
+    path = tmp_path / "plan_net_holdout.png"
     Image.fromarray(image).save(path)
     grid, exits = load_map(path)
     validate_map(grid, exits)

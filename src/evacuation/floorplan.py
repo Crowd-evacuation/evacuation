@@ -170,3 +170,126 @@ def edit_walls(grid, exits, cells, wall):
     if changed:
         validate_map(new, exits)
     return new, changed
+
+
+def edit_exits(grid, exits, cells, add):
+    """Поставить (add=True) или убрать (add=False) клетки выхода и проверить карту.
+
+    Ставить выход можно только на пол; стена и уже существующий выход пропускаются,
+    если вся правка из таких клеток. Новая клетка, которая касается выхода, присоединяется
+    к нему, остальные становятся новым выходом со следующей свободной буквой.
+    Убрать можно только клетку выхода. Выход без клеток исчезает. Карта после правки
+    проверяется validate_map, поэтому нельзя снять последний выход или отрезать пол.
+
+    Args:
+        grid: карта (0 пол, 1 стена), сама не меняется: выход — это пол.
+        exits: выходы {id: клетки}.
+        cells: клетки (row, col), например отрезок со страницы.
+        add: True — поставить выход, False — убрать.
+
+    Returns:
+        (новые выходы, список изменённых клеток).
+
+    Raises:
+        ValueError: клетка вне карты, выход на стене или карта не прошла проверку.
+    """
+    height, width = grid.shape
+    owned = {cell: exit_id for exit_id, group in exits.items() for cell in group}
+    selected = []
+    for raw in cells:
+        cell = (int(raw[0]), int(raw[1]))
+        if not (0 <= cell[0] < height and 0 <= cell[1] < width):
+            raise ValueError(f"Клетка {cell} вне карты")
+        if cell in selected:
+            continue
+        if add:
+            if grid[cell] == WALL:
+                raise ValueError(f"Нельзя поставить выход на стену: клетка {cell}")
+            if cell in owned:
+                continue
+        elif cell not in owned:
+            continue
+        selected.append(cell)
+    fresh = {exit_id: list(group) for exit_id, group in exits.items()}
+    if not selected:
+        return fresh, []
+    if add:
+        fresh = _grow_exits(fresh, selected)
+    else:
+        drop = set(selected)
+        fresh = {
+            exit_id: [cell for cell in group if cell not in drop]
+            for exit_id, group in fresh.items()
+        }
+        fresh = {exit_id: group for exit_id, group in fresh.items() if group}
+    validate_map(grid, fresh)
+    return fresh, selected
+
+
+def _grow_exits(exits, cells):
+    """Присоединить клетки к соседнему выходу или завести новый."""
+    exits = {exit_id: list(group) for exit_id, group in exits.items()}
+    owned = {cell: exit_id for exit_id, group in exits.items() for cell in group}
+    pending = list(cells)
+    moved = True
+    while moved:
+        moved = False
+        left = []
+        for cell in pending:
+            host = _touching_exit(cell, owned)
+            if host is None:
+                left.append(cell)
+                continue
+            exits[host].append(cell)
+            owned[cell] = host
+            moved = True
+        pending = left
+    for group in _exit_components(pending):
+        exits[_next_exit_id(exits)] = group
+    return exits
+
+
+def _touching_exit(cell, owned):
+    """id выхода, которого клетка касается углом, или None."""
+    found = []
+    for neighbor in _neighbors8(cell):
+        exit_id = owned.get(neighbor)
+        if exit_id is not None:
+            found.append(exit_id)
+    return min(found) if found else None
+
+
+def _neighbors8(cell):
+    row, col = cell
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            if dr or dc:
+                yield (row + dr, col + dc)
+
+
+def _exit_components(cells):
+    """Группы клеток, соединённых хотя бы углом."""
+    left = set(cells)
+    groups = []
+    while left:
+        start = left.pop()
+        stack = [start]
+        group = [start]
+        while stack:
+            current = stack.pop()
+            for neighbor in _neighbors8(current):
+                if neighbor in left:
+                    left.remove(neighbor)
+                    stack.append(neighbor)
+                    group.append(neighbor)
+        groups.append(group)
+    return groups
+
+
+def _next_exit_id(exits):
+    """Следующая свободная буква выхода."""
+    for code in range(ord("A"), ord("Z") + 1):
+        letter = chr(code)
+        if letter not in exits:
+            return letter
+    raise ValueError("На карте уже 26 выходов")

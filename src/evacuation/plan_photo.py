@@ -115,6 +115,7 @@ def photo_to_map(
     _drop_spurs(walls)
     _close_diagonals(walls)
     _clear_route_symbols(walls, route_cells)
+    _erase_route_spine(walls, route_cells)
     # снаружи здания раньше дверей: иначе проём пробьётся на белое поле бланка
     _seal_outside(walls, exits, route_cells)
     _close_double_lines(walls)
@@ -132,6 +133,9 @@ def photo_to_map(
             "Не нашлись лестницы. Снимите чертёж крупнее: штриховка лестницы должна быть видна"
         )
 
+    _square_bangs(walls)
+    _wall_unreachable(walls, exits)
+    _restore_exits(walls, exits)
     image = _paint(walls, exits)
     # буквы выходов — как их потом прочитает load_png_map, иначе проверка разойдётся с файлом
     grid, exits = _exits_like_loader(image)
@@ -629,6 +633,7 @@ def install(session, source, filename="photo"):
 
     session.overrides["map"] = path.relative_to(ROOT).as_posix()
     session.walls = []
+    session.draw = []
     session.wall_start = None
     session.mode = "setup"
     session.model = None
@@ -1478,6 +1483,84 @@ def _close_cracks(walls, gap=1):
             hole &= ~walls[offset : walls.shape[0] - span + 1 + offset, :]
         for offset in range(1, gap + 1):
             walls[offset : walls.shape[0] - span + 1 + offset, :] |= hole
+
+
+def _erase_route_spine(walls, route_cells):
+    """Снять стену, которая идёт по стрелке посреди коридора.
+
+    Настоящая стена рядом со стрелкой продолжается вбок, в пол с обеих сторон
+    такая линия не упирается, поэтому её убираем.
+    """
+    route = route_cells >= 2
+    if not route.any():
+        return
+    padded = np.pad(walls, 1, constant_values=False)
+    up = padded[:-2, 1:-1]
+    down = padded[2:, 1:-1]
+    left = padded[1:-1, :-2]
+    right = padded[1:-1, 2:]
+    horizontal = walls & route & ~up & ~down & (left | right)
+    vertical = walls & route & ~left & ~right & (up | down)
+    walls[horizontal | vertical] = False
+
+
+def _wall_unreachable(walls, exits):
+    """Закрасить пол, который после выравнивания стен больше не ведёт к выходу."""
+    from evacuation.fields import static_field
+
+    grid = np.where(walls, 1, 0)
+    nearest = np.full(grid.shape, np.inf)
+    for group in exits:
+        nearest = np.minimum(nearest, static_field(grid, group))
+    lost = (grid == 0) & np.isinf(nearest)
+    for group in exits:
+        for row, col in group:
+            lost[row, col] = False
+    walls[lost] = True
+
+
+def _square_bangs(walls):
+    """Срезать чёлку: выступ в одну клетку на длинной прямой стене."""
+    _shave_bangs(walls)
+    turned = np.ascontiguousarray(walls.T)
+    _shave_bangs(turned)
+    walls[:] = turned.T
+
+
+def _shave_bangs(walls):
+    """Срезать выступы под длинной горизонтальной стеной и над ней."""
+    height = walls.shape[0]
+    remove = np.zeros_like(walls)
+    for row in range(1, height - 1):
+        _mark_fringe(walls, remove, row, walls[row - 1], walls[row + 1])
+        _mark_fringe(walls, remove, row, walls[row + 1], walls[row - 1])
+    inside = remove.copy()
+    inside[0, :] = inside[-1, :] = inside[:, 0] = inside[:, -1] = False
+    walls[inside] = False
+
+
+def _mark_fringe(walls, remove, row, spine, outer):
+    """Отметить клетки ряда row, которые торчат из длинной стены spine в пустоту."""
+    fringe = walls[row] & spine & ~outer
+    if not fringe.any():
+        return
+    for start, end in _true_runs(spine):
+        if end - start < 8:
+            continue
+        tuft = fringe[start:end]
+        if not tuft.any() or float(tuft.mean()) > 0.8:
+            continue
+        remove[row, start:end] = tuft
+
+
+def _true_runs(flags):
+    """Пары (начало, конец) непрерывных True в строке."""
+    if not np.any(flags):
+        return []
+    cuts = np.diff(np.concatenate([[False], flags, [False]]).astype(np.int8))
+    starts = np.nonzero(cuts == 1)[0]
+    ends = np.nonzero(cuts == -1)[0]
+    return [(int(start), int(end)) for start, end in zip(starts, ends)]
 
 
 def _clear_route_symbols(walls, route_cells):
