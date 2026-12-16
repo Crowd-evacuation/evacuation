@@ -124,6 +124,31 @@ def test_group_starts_together():
     assert b.start_step == a.start_step < 100
 
 
+def test_guide_starts_exactly_at_guide_start():
+    model = make_model(guide_start=3.0)
+    guide = add(model, (5, 5), cls=Guide)
+    start = round(model.config["guide_start"] / model.config["step_seconds"])
+    guide.start_step = start
+    for col in (7, 8, 9):
+        add(model, (5, col))   # идущие люди рядом тоже не торопят проводника
+    for _ in range(start - 1):
+        guide.receive(informer_news())
+        model.step()
+        assert guide.pos == (5, 5)
+    assert guide.start_step == start
+
+
+def test_signals_do_not_shorten_wait_of_group_with_guide():
+    model = make_model()
+    guide, member = add(model, (5, 5), cls=Guide), add(model, (5, 6))
+    make_group(model, [guide, member])
+    guide.start_step = member.start_step = 100
+    member.receive(informer_news())
+    model.smoke[5, 8] = 0.5
+    member.decide()
+    assert guide.start_step == member.start_step == 100
+
+
 # заразная паника
 
 def test_calm_agent_catches_panic():

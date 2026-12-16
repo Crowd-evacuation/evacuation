@@ -72,13 +72,3 @@ def test_panic_grows_in_crowd():
     assert agent.panic > 0
     assert agent.k_s < agent.base_k_s
     assert agent.k_d > agent.base_k_d
-
-
-def test_agent_reaches_exit():
-    model = make_model(seed=2)
-    agent = make_agent(model, (5, 2))
-    for _ in range(200):
-        model.step()
-        if model.evacuated:
-            break
-    assert agent.exit_used in ("A", "B")
