@@ -60,13 +60,18 @@ PLACEMENT_KEYS = ("informer_positions", "block_exit", "fire", "smoke_sources")
 # ключи, которых нет в расширенных настройках: карта задаётся конфигом-основой
 ADVANCED_SKIP = {"map", "mechanism"}   # механизм страница выбирает сама
 
-SETUP_TOOLS = {"informer": "информатор", "exit": "закрыть / открыть выход", "fire": "огонь",
-               "smoke": "дым", "wall_add": "поставить стену", "wall_remove": "убрать стену"}
+SETUP_TOOLS = {"informer": "информатор", "exit": "закрыть / открыть выход",
+               "exit_add": "поставить выход", "exit_remove": "убрать выход",
+               "fire": "огонь", "smoke": "дым", "wall_add": "поставить стену",
+               "wall_remove": "убрать стену"}
 RUN_TOOLS = {"inspect": "посмотреть информацию о человеке", "exit": "закрыть / открыть выход",
+             "exit_add": "поставить выход", "exit_remove": "убрать выход",
              "fire": "поджечь клетку", "smoke": "пустить дым",
              "informer": "переставить информатора", "wall_add": "поставить стену",
              "wall_remove": "убрать стену"}
 WALL_TOOLS = ("wall_add", "wall_remove")
+EXIT_TOOLS = ("exit_add", "exit_remove")
+STROKE_TOOLS = WALL_TOOLS + EXIT_TOOLS
 SPEEDS = (1, 2, 5)     # шагов модели за кадр страницы
 
 # проверка значений перед запуском и сохранением
@@ -443,8 +448,9 @@ class Session:
         overrides: ключи, изменённые на странице относительно основы.
         placements: расстановка кликом (см. placements_from).
         walls: правки стен из подготовки, список (wall, клетки): True — поставить, False —
-            убрать; передаются модели при каждом запуске.
-        wall_start: начало стены после первого клика, (инструмент, клетка), или None.
+            убрать. Нужен старым проверкам; при запуске играет общий список draw.
+        draw: правки стен и выходов по порядку кликов, список (инструмент, клетки).
+        wall_start: начало отрезка после первого клика, (инструмент, клетка), или None.
         preview: модель без людей, только план этажа, для карты в режиме подготовки.
         model, recorder: модель прогона и её журнал метрик.
         running: идёт ли прогон (False — пауза или прогон закончен).
@@ -464,6 +470,7 @@ class Session:
         self.overrides = {}
         self.placements = placements_from(self.base_config)
         self.walls = []   # новая основа — может быть другая карта, правки стен сбрасываются
+        self.draw = []
         self.wall_start = None
         # расставить то, что подразумевает механизм основы: у серий все информаторы и доля
         # проводников наследуются от frkt.yaml, но baseline их не использует
@@ -501,7 +508,7 @@ class Session:
         config = self.config()
         config.update(mechanism="baseline", block_exit=None, fire=None, smoke_sources=[])
         try:
-            return EvacuationModel(config, populate=False)
+            return EvacuationModel(config, populate=False, draw=self.draw)
         except (ValueError, KeyError, TypeError, OSError) as err:
             self._fail(f"Не удалось открыть карту: {err}")
             return None
@@ -556,10 +563,10 @@ class Session:
         model = self.preview
         if model is None:
             return
-        if tool in WALL_TOOLS:
+        if tool in STROKE_TOOLS:
             cells = self._wall_click(cell, tool)
             if cells is not None:
-                self._wall_setup(cells, tool == "wall_add")
+                self._stroke_setup(cells, tool)
             return
         self.wall_start = None
         if tool == "exit":
@@ -611,17 +618,27 @@ class Session:
         self.wall_start = None
         return line_cells(start, cell)
 
-    def _wall_setup(self, cells, wall):
-        """Поставить или убрать стену в подготовке: на карте-превью и в списке правок."""
-        if wall:
+    def _stroke_setup(self, cells, tool):
+        """Поставить или убрать стену или выход в подготовке и запомнить клик."""
+        if tool == "wall_add":
             placed = {tuple(c) for c in self.placements["informer_positions"]}
             placed |= {tuple(e["cell"]) for key in ("fire", "smoke_sources")
                        for e in self.placements[key]}
             if placed & set(cells):
                 self._fail("Нельзя поставить стену на информатора, огонь или дым")
                 return
-        if self._edit_walls(self.preview, cells, wall):
-            self.walls.append((wall, cells))
+        if tool in WALL_TOOLS:
+            if self._edit_walls(self.preview, cells, tool == "wall_add"):
+                self.walls.append((tool == "wall_add", cells))
+                self.draw.append((tool, cells))
+            return
+        if self._edit_exits(self.preview, cells, tool == "exit_add"):
+            self.draw.append((tool, cells))
+            self._sync_main_exit(self.preview)
+
+    def _wall_setup(self, cells, wall):
+        """Поставить или убрать стену в подготовке: на карте-превью и в списке правок."""
+        self._stroke_setup(cells, "wall_add" if wall else "wall_remove")
 
     def _edit_walls(self, model, cells, wall):
         """Поставить или убрать стену в модели; ошибку показать на странице. True, если вышло."""
@@ -635,6 +652,28 @@ class Session:
             self._fail(f"{what}: {err}")
             return False
         return True
+
+    def _edit_exits(self, model, cells, add):
+        """Поставить или убрать выход; ошибку показать на странице. True, если вышло."""
+        try:
+            if add:
+                model.add_exit_cells(cells)
+            else:
+                model.remove_exit_cells(cells)
+        except ValueError as err:
+            what = "Выход поставить нельзя" if add else "Выход убрать нельзя"
+            self._fail(f"{what}: {err}")
+            return False
+        return True
+
+    def _sync_main_exit(self, model):
+        """Если правили выход, который конфиг считает главным, выбрать другой."""
+        main = self.config().get("main_exit")
+        if main in model.exits:
+            return
+        ids = sorted(model.exits)
+        if ids:
+            self.overrides["main_exit"] = ids[len(ids) // 2]
 
     def save(self, name=None):
         """Сохранить настройки в configs/custom/<name>.yaml через extends от основы.
@@ -678,7 +717,7 @@ class Session:
         if not self._check():
             return False
         try:
-            self.model = EvacuationModel(self.config(), walls=self.walls)
+            self.model = EvacuationModel(self.config(), draw=self.draw)
         except (ValueError, KeyError, TypeError) as err:
             self._fail(f"Ошибка конфига: {err}")
             return False
@@ -740,10 +779,14 @@ class Session:
         model = self.model
         if model is None:
             return
-        if tool in WALL_TOOLS:
+        if tool in STROKE_TOOLS:
             cells = self._wall_click(cell, tool)
             if cells is not None:
-                self._edit_walls(model, cells, tool == "wall_add")
+                if tool in WALL_TOOLS:
+                    self._edit_walls(model, cells, tool == "wall_add")
+                else:
+                    self._edit_exits(model, cells, tool == "exit_add")
+                    self._sync_main_exit(model)
             return
         self.wall_start = None
         try:

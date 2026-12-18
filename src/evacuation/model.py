@@ -13,7 +13,7 @@ import numpy as np
 from evacuation import fire
 from evacuation.agents import Evacuee
 from evacuation.fields import static_field, update_trails
-from evacuation.floorplan import edit_walls, load_map, validate_map
+from evacuation.floorplan import edit_exits, edit_walls, load_map, validate_map
 from evacuation.guide import Guide
 from evacuation.informer import Informer
 from evacuation.messages import BLOCKED, CROWDED, RUMOR
@@ -46,7 +46,7 @@ def resolve_path(path):
 class EvacuationModel:
     """Модель эвакуации: сетка, выходы, поля, агенты и шаг симуляции."""
 
-    def __init__(self, config, populate=True, walls=None):
+    def __init__(self, config, populate=True, walls=None, draw=None):
         """Создать модель по словарю конфигурации (см. configs/base.yaml).
 
         Args:
@@ -54,14 +54,15 @@ class EvacuationModel:
             populate: расставить n_agents агентов сразу (False удобно для тестов).
             walls: правки стен со страницы, список (wall, клетки): wall=True — поставить,
                 False — убрать. Применяются к карте до расстановки людей и информаторов.
+            draw: те же правки плюс выходы, список (инструмент, клетки). Если список
+                передан, walls не используется: важен порядок кликов.
         """
         self.config = config
         self.rng = np.random.default_rng(config.get("seed"))
 
         self.grid, self.exits = load_map(resolve_path(config["map"]))
         validate_map(self.grid, self.exits)
-        for wall, cells in walls or ():
-            self.grid, _ = edit_walls(self.grid, self.exits, cells, wall)
+        self._apply_draw(draw, walls)
         # обратный словарь: клетка -> id выхода
         self.exit_of_cell = {cell: e for e, cells in self.exits.items() for cell in cells}
 
@@ -88,9 +89,7 @@ class EvacuationModel:
         self.smoke_sources = set()   # клетки, где дым идёт без огня
         self.fire_changed = False    # огонь изменился, статические поля надо пересчитать
 
-        main_exit = config.get("main_exit")
-        if main_exit is not None and main_exit not in self.exits:
-            raise ValueError(f"В main_exit указан несуществующий выход {main_exit!r}")
+        self._check_main_exit(config.get("main_exit"))
 
         self.mechanism = config.get("mechanism", "baseline")
         if self.mechanism not in MECHANISMS:
@@ -540,6 +539,91 @@ class EvacuationModel:
                 return
         ids = ", ".join(str(x.id) for x in self.informers) or "никого"
         raise ValueError(f"Нет информатора номер {informer_id} на посту, на постах: {ids}")
+
+    def add_exit_cells(self, cells):
+        """Поставить выход в клетках cells: пол, не стена, не информатор и не огонь.
+
+        Клетка рядом с уже существующим выходом присоединяется к нему, отдельная —
+        становится новым выходом. Если после правки до части пола нельзя дойти,
+        правка не применяется.
+
+        Returns:
+            клетки, где появился выход.
+
+        Raises:
+            ValueError: если правка недопустима; карта тогда не меняется.
+        """
+        taken = {informer.pos for informer in self.informers}
+        for raw in cells:
+            cell = (int(raw[0]), int(raw[1]))
+            if cell in taken:
+                raise ValueError(f"Нельзя поставить выход на информатора: {cell}")
+            if self.in_bounds(cell) and self.fire[cell]:
+                raise ValueError(f"Нельзя поставить выход в огонь: клетка {cell}")
+        exits, changed = edit_exits(self.grid, self.exits, cells, add=True)
+        self._adopt_exits(exits)
+        return changed
+
+    def remove_exit_cells(self, cells):
+        """Убрать выход в клетках cells. Клетки пола и стен пропускаются.
+
+        Выход без клеток исчезает. Люди, которые шли к нему, выбирают выход заново.
+        Если после правки карта не проходит проверку, правка не применяется.
+
+        Returns:
+            клетки, где выхода больше нет.
+
+        Raises:
+            ValueError: если правка недопустима; карта тогда не меняется.
+        """
+        exits, changed = edit_exits(self.grid, self.exits, cells, add=False)
+        self._adopt_exits(exits)
+        return changed
+
+    def _apply_draw(self, draw, walls):
+        """Применить клики страницы до расстановки людей. draw важнее старого списка стен."""
+        if draw is None:
+            edits = [("wall_add" if wall else "wall_remove", cells) for wall, cells in walls or ()]
+        else:
+            edits = list(draw)
+        for kind, cells in edits:
+            if kind == "wall_add":
+                self.grid, _ = edit_walls(self.grid, self.exits, cells, True)
+            elif kind == "wall_remove":
+                self.grid, _ = edit_walls(self.grid, self.exits, cells, False)
+            elif kind == "exit_add":
+                self.exits, _ = edit_exits(self.grid, self.exits, cells, True)
+            elif kind == "exit_remove":
+                self.exits, _ = edit_exits(self.grid, self.exits, cells, False)
+            else:
+                raise ValueError(f"Неизвестная правка карты {kind!r}")
+
+    def _check_main_exit(self, main_exit):
+        """Ошибка, если в конфиге назван выход, которого на карте нет."""
+        if main_exit is not None and main_exit not in self.exits:
+            raise ValueError(f"В main_exit указан несуществующий выход {main_exit!r}")
+
+    def _adopt_exits(self, exits):
+        """Заменить список выходов и забыть у людей выходы, которых больше нет."""
+        if not exits:
+            return
+        gone = set(self.exits) - set(exits)
+        self.exits = exits
+        self.exit_of_cell = {cell: exit_id for exit_id, group in exits.items() for cell in group}
+        self.blocked &= set(exits)
+        for exit_id in list(self.static_fields):
+            if exit_id not in exits:
+                del self.static_fields[exit_id]
+        self.fire_changed = True
+        fire.update_fields(self)
+        for agent in self.agents:
+            if agent.target_exit in gone:
+                agent.target_exit = None
+            agent.known_exits -= gone
+            agent.known_blocked -= gone
+            agent.known_crowded -= gone
+            agent.known_dangerous -= gone
+            agent.fire_exits -= gone
 
     def add_wall(self, cells):
         """Поставить стену в клетках cells во время прогона (например, отрезок со страницы).

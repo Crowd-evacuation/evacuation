@@ -13,7 +13,7 @@ from PIL import Image
 from evacuation.config import load_config
 from evacuation.floorplan import load_map, validate_map
 from evacuation.model import EvacuationModel
-from evacuation.plan_photo import photo_to_map
+from evacuation.plan_photo import _erase_route_spine, _square_bangs, photo_to_map
 from evacuation.web.app import Session
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,10 +46,10 @@ def gost_sheet():
     return image
 
 
-def _run(image, agents=12, steps=800):
-    """Проверить карту и что люди из неё выходят."""
-    rgb = photo_to_map(image)
-    path = Path("/tmp/plan_photo_test.png")
+def _run(image, tmp_path, agents=12, steps=800):
+    """Проверить классическую карту и что люди из неё выходят."""
+    rgb = photo_to_map(image, engine="classic")
+    path = tmp_path / "plan.png"
     Image.fromarray(rgb).save(path)
     grid, exits = load_map(path)
     validate_map(grid, exits)
@@ -64,10 +64,32 @@ def _run(image, agents=12, steps=800):
     return model, exits
 
 
-def test_sheet_becomes_a_map_people_leave():
-    model, exits = _run(gost_sheet())
-    assert exits
+def test_sheet_becomes_a_map_people_leave(tmp_path):
+    model, exits = _run(gost_sheet(), tmp_path)
+    assert 1 <= len(exits) <= 8
+    assert 0.08 < model.grid.mean() < 0.55
     assert len(model.evacuated) == 12
+
+
+def test_route_in_the_corridor_is_not_a_wall():
+    walls = np.zeros((11, 20), dtype=bool)
+    walls[2, :] = True
+    walls[8, :] = True
+    walls[5, 2:18] = True
+    route = np.zeros(walls.shape, dtype=np.int32)
+    route[5, 2:18] = 4
+    _erase_route_spine(walls, route)
+    assert not walls[5].any()
+    assert walls[2].all() and walls[8].all()
+
+
+def test_room_bangs_are_shaved():
+    walls = np.zeros((8, 16), dtype=bool)
+    walls[3, 2:14] = True
+    walls[4, 6:10] = True
+    _square_bangs(walls)
+    assert not walls[4, 6:10].any()
+    assert walls[3, 2:14].all()
 
 
 def test_blank_photo_is_rejected():
@@ -95,9 +117,12 @@ def test_upload_replaces_the_session_map(tmp_path):
     assert session.model.evacuated
 
 
-def test_holdout_floor_was_not_used_for_thresholds():
+def test_holdout_floor_was_not_used_for_thresholds(tmp_path):
     """1-й этаж: другой телефон и другая планировка, в подборе порогов не участвовал."""
-    model, exits = _run(HOLDOUT, agents=10, steps=1000)
-    assert exits
+    model, exits = _run(HOLDOUT, tmp_path, agents=10, steps=1000)
+    assert 1 <= len(exits) <= 8
+    assert 0.08 < float(model.grid.mean()) < 0.55
     assert min(model.grid.shape) >= 15
+    # нижнее крыло с комнатами ниже коридора, а не только верхняя полоса
+    assert model.grid.shape[0] > 120
     assert len(model.evacuated) == 10

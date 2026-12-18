@@ -160,7 +160,7 @@ def build_figure(model, layer="none", recorder=None, selected=None, setup=None,
     if wall_start is not None:
         traces.append(go.Scattergl(
             x=[wall_start[1]], y=[wall_start[0]], mode="markers", name="начало стены",
-            hovertemplate="начало стены<extra></extra>",
+            hovertemplate="начало отрезка<extra></extra>",
             marker={"size": 14, "color": WALL_START_COLOR, "symbol": "x",
                     "line": {"width": 1, "color": "#ffffff"}},
         ))
