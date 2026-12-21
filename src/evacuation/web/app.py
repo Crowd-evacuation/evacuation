@@ -1184,7 +1184,9 @@ def create_app(session=None):
         form = dict(basic)
         form.update({i["key"]: parse_value(v) for i, v in zip(adv_ids, adv_values)})
 
-        trigger = ctx.triggered_id
+        # пока ждём ответ на кадр, Dash копит входы в один запрос: клик и кнопки важнее кадра
+        fired = list(ctx.triggered_prop_ids.values())
+        trigger = next((i for i in fired if i != "tick"), fired[0] if fired else None)
         # refresh приходит после загрузки фото: ошибку разбора не стирать, её прячет таймер
         if trigger not in ("tick", None, "refresh"):
             session.click_at = None
