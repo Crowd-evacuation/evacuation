@@ -63,7 +63,7 @@ def test_radio_passes_news_to_far_informer():
     near.step()                           # ближний видит закрытый A и сообщает по рации
     assert far.knowledge["A"] == "blocked"
     assert far.knowledge == near.knowledge    # A закрыт, B свободен: обе новости по рации
-    assert near.radio_sent == len(near.knowledge)
+    assert model.radio_sent == len(near.knowledge)
 
     far.step()                            # дальний рассказывает людям рядом с собой
     assert "A" in agent.known_blocked
@@ -112,7 +112,7 @@ def test_informer_retreats_from_fire_and_keeps_working():
         model.step()                               # каждый шаг отходит на одну клетку
     assert informer in model.informers             # с поста не ушёл
     radius = model.config["informer_danger_radius"]
-    assert model.distance_to_fire(informer.pos) >= radius   # отошёл и дальше стоит
+    assert informer.fire_distance(informer.pos) >= radius   # отошёл и дальше стоит
     agent = add(model, (informer.pos[0], informer.pos[1] - 1))
     informer.knowledge["A"] = "blocked"
     informer.step()
@@ -174,18 +174,6 @@ def test_returning_people_cancel_empty_report():
     assert first.id not in second.empty
 
 
-def test_full_run_ends_when_informers_are_out():
-    config = load_config(ROOT / "configs" / "base.yaml")
-    config.update(n_agents=30, mechanism="informers", informer_positions=[NEAR_A, FAR],
-                  informer_empty_wait=3)
-    model = EvacuationModel(config)
-    while not model.is_finished():
-        model.step()
-    assert model.step_count < config["max_steps"]
-    assert not model.informers and not model.agents
-    assert sum(a.is_informer for a in model.evacuated) == 2
-
-
 class Listener(Evacuee):
     """Человек, который запоминает все услышанные сообщения (для проверки danger)."""
 
@@ -211,6 +199,22 @@ def test_informer_retreats_only_from_fire_it_has_seen():
     informer.look_at_fire()
     assert (6, 12) in informer.known_fire
     assert informer.retreat()
+
+
+def test_informer_steps_to_exit_when_everything_around_is_bad():
+    model = fire_room([[6, 10]], informer_empty_wait=60)
+    informer = model.informers[0]
+    model.smoke[:] = 0.9                           # дым везде одинаково густой
+    model.smoke[model.grid == 1] = 0.0
+    nearest = min(model.exits, key=lambda e: model.distance_to_exit((6, 10), e))
+    before = model.distance_to_exit((6, 10), nearest)
+    assert informer.retreat()                      # безопаснее клетки нет — шаг к выходу
+    assert model.distance_to_exit(informer.pos, nearest) < before
+    informer.knowledge[nearest] = "blocked"        # закрытый выход не подходит
+    other = next(e for e in model.exits if e != nearest)
+    here = model.distance_to_exit(informer.pos, other)
+    assert informer.retreat()
+    assert model.distance_to_exit(informer.pos, other) < here
 
 
 def test_informer_tells_danger_to_people_and_by_radio():

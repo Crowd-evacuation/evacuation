@@ -32,9 +32,9 @@ def run_animation(model):
     people = ax.scatter([], [], c=[], cmap="coolwarm", vmin=0, vmax=1, s=30)
     guides = ax.scatter([], [], marker="*", s=150, c="gold", edgecolors="black",
                         label="Проводник")
-    if model.informers:
-        ax.scatter(*xy([i.pos for i in model.informers]).T, marker="^", s=80, c="purple",
-                   label="Информатор")
+    # информаторы отступают от огня и уходят с постов, поэтому рисуются на каждом кадре
+    informers = ax.scatter([], [], marker="^", s=80, c="purple",
+                           label="Информатор" if model.informers else None)
     fig.colorbar(people, ax=ax, label="Паника")
     ax.legend(loc="upper left", bbox_to_anchor=(0, -0.02), ncol=2, frameon=False)
     ax.set_xticks([])
@@ -46,6 +46,7 @@ def run_animation(model):
         people.set_offsets(xy([a.pos for a in humans]))
         people.set_array(np.array([a.panic for a in humans]))
         guides.set_offsets(xy([a.pos for a in model.agents if a.is_guide]))
+        informers.set_offsets(xy([i.pos for i in model.informers]))
         ax.set_title(f"Шаг {model.step_count}, осталось {len(model.agents)}, "
                      f"вышло {len(model.evacuated)}")
 

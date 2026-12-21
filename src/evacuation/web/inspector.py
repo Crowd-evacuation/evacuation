@@ -25,7 +25,7 @@ def seconds(steps, model):
 
 def title(agent):
     """Заголовок: кто это."""
-    if getattr(agent, "is_informer", False):
+    if agent.is_informer:
         who = "Информатор, ушедший с поста"
     elif agent.is_guide:
         who = "Проводник"
@@ -42,7 +42,8 @@ def status(agent, model):
         reason = "огонь" if agent.victim_reason == "fire" else "дым"
         return f"жертва ({reason}) на {seconds(agent.victim_step, model)}"
     if not agent.started:
-        return f"ещё не начал движение, осталось {seconds(agent.start_step - model.step_count, model)}"
+        left = seconds(agent.start_step - model.step_count, model)
+        return f"ещё не начал движение, осталось {left}"
     if agent.waiting:
         return "ждёт отставших из группы"
     if agent.regrouping:
