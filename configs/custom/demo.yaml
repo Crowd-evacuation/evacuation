@@ -1,0 +1,4 @@
+extends: ../experiments/blocked_informers_400.yaml
+share_panickers: 0.1
+share_skeptics: 0.05
+share_in_groups: 0.1
