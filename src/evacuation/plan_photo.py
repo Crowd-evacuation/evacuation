@@ -16,6 +16,7 @@
     python -m evacuation.plan_photo фото.jpg карта.png
 
 На странице та же функция вызывается кнопкой «Фото плана».
+Какой разбор брать, задаёт ключ photo_engine в конфиге: classic, net или auto.
 """
 
 import argparse
@@ -620,11 +621,13 @@ def install(session, source, filename="photo"):
     Файл пишется в maps/uploads/ (папка в .gitignore). Чужие точки на старой карте
     (информаторы, огонь, дым, закрытый выход) убираются, если на новой карте им некуда
     встать. main_exit меняется, только если такого выхода на новой карте нет.
+    Разбор берётся из session.config()["photo_engine"]: classic, net или auto.
 
     Raises:
-        ValueError: снимок не разобрался.
+        ValueError: снимок не разобрался или photo_engine неизвестен.
     """
-    image = photo_to_map(source)
+    engine = session.config().get("photo_engine", "classic")
+    image = photo_to_map(source, engine=engine)
     folder = ROOT / "maps" / "uploads"
     folder.mkdir(parents=True, exist_ok=True)
     stem = re.sub(r"[^\w-]", "_", Path(filename or "photo").stem) or "photo"

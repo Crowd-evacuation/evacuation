@@ -98,6 +98,40 @@ def test_blank_photo_is_rejected():
         photo_to_map(blank)
 
 
+def test_install_uses_photo_engine_from_config(tmp_path, monkeypatch):
+    sheet = gost_sheet()
+    path = tmp_path / "sheet.png"
+    Image.fromarray(sheet).save(path)
+    seen = []
+    real = photo_to_map
+
+    def wrapped(source, engine="auto", **kwargs):
+        seen.append(engine)
+        return real(source, engine="classic")
+
+    monkeypatch.setattr("evacuation.plan_photo.photo_to_map", wrapped)
+    from evacuation.plan_photo import install
+
+    session = Session("configs/base.yaml")
+    assert session.config()["photo_engine"] == "classic"
+    install(session, path.read_bytes(), "sheet.png")
+    session.overrides["photo_engine"] = "net"
+    install(session, path.read_bytes(), "sheet.png")
+    assert seen == ["classic", "net"]
+
+
+def test_install_rejects_unknown_photo_engine(tmp_path):
+    sheet = gost_sheet()
+    path = tmp_path / "sheet.png"
+    Image.fromarray(sheet).save(path)
+    from evacuation.plan_photo import install
+
+    session = Session("configs/base.yaml")
+    session.overrides["photo_engine"] = "magic"
+    with pytest.raises(ValueError, match="engine"):
+        install(session, path.read_bytes(), "sheet.png")
+
+
 def test_upload_replaces_the_session_map(tmp_path):
     sheet = gost_sheet()
     path = tmp_path / "sheet.png"

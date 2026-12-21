@@ -58,7 +58,14 @@ BASIC_FIELDS = {
 # расстановка кликом; в конфиге это списки
 PLACEMENT_KEYS = ("informer_positions", "block_exit", "fire", "smoke_sources")
 # ключи, которых нет в расширенных настройках: карта задаётся конфигом-основой
-ADVANCED_SKIP = {"map", "mechanism"}   # механизм страница выбирает сама
+# механизм и разбор фото страница выбирает сама
+ADVANCED_SKIP = {"map", "mechanism", "photo_engine"}
+PHOTO_ENGINES = (
+    ("classic", "Обычный разбор"),
+    ("net", "Нейросеть"),
+    ("auto", "Авто: сеть, если есть веса"),
+)
+PHOTO_ENGINE_IDS = {key for key, _ in PHOTO_ENGINES}
 
 SETUP_TOOLS = {"informer": "информатор", "exit": "закрыть / открыть выход",
                "exit_add": "поставить выход", "exit_remove": "убрать выход",
@@ -321,7 +328,7 @@ def validate_config(config, base=None):
     Доли и вероятности должны быть от 0 до 1, радиусы и счётчики — целыми не меньше 0,
     число людей и max_steps — целыми не меньше 1, остальные числа — не меньше 0.
     Число проверяется у тех ключей, у которых в base (по умолчанию configs/base.yaml)
-    значение числовое.
+    значение числовое. photo_engine должен быть classic, net или auto.
     """
     if base is None:
         base = load_config(BASE_CONFIG)
@@ -349,6 +356,11 @@ def validate_config(config, base=None):
         a, b = config.get(low), config.get(high)
         if is_number(a) and is_number(b) and a > b:
             errors.append(f"«{label_of(low)}» больше, чем «{label_of(high)}» ({a} > {b})")
+    engine = config.get("photo_engine", "classic")
+    if engine not in PHOTO_ENGINE_IDS:
+        errors.append(
+            f"Разбор фото плана: classic, net или auto, сейчас «{format_value(engine)}»"
+        )
     return errors
 
 
@@ -548,6 +560,12 @@ class Session:
         sticky = {}
         if "map" in self.overrides:
             sticky["map"] = self.overrides["map"]
+        if "photo_engine" in clean:
+            value = clean["photo_engine"]
+            if value != self.base_config.get("photo_engine"):
+                sticky["photo_engine"] = value
+        elif "photo_engine" in self.overrides:
+            sticky["photo_engine"] = self.overrides["photo_engine"]
         if ("main_exit" in self.overrides
                 and clean.get("main_exit") == self.base_config.get("main_exit")):
             sticky["main_exit"] = self.overrides["main_exit"]
@@ -1023,7 +1041,7 @@ def create_app(session=None):
         ], className="sections-grid"),
     ])
 
-    # фото бланка со стены: разбор в plan_photo.py (участник 4), здесь только кнопка
+    # фото бланка со стены: разбор в plan_photo.py (участник 4)
     plan_upload = html.Div(className="only-setup", children=[
         dcc.Upload(
             id="plan-upload",
@@ -1031,6 +1049,16 @@ def create_app(session=None):
             children=html.Button("Фото плана", className="btn wide"),
             style={"width": "100%", "padding": 0, "border": "none", "marginBottom": "4px"},
         ),
+        html.Div([
+            html.Label("Разбор фото плана"),
+            dcc.Dropdown(
+                id="photo-engine",
+                options=[{"label": label, "value": key} for key, label in PHOTO_ENGINES],
+                value=cfg.get("photo_engine", "classic"),
+                clearable=False,
+                searchable=False,
+            ),
+        ], className="field"),
         html.Div("Снимок бланка со стены", className="hint", style={"marginBottom": "8px"}),
     ])
     # первое в левой колонке: кнопка «Запустить» в подготовке, «Управление» в прогоне
@@ -1096,6 +1124,7 @@ def create_app(session=None):
     @app.callback(
         *[Output(i, "value") for i in basic_ids],
         Output({"type": "cfg", "key": ALL}, "value"),
+        Output("photo-engine", "value"),
         Output("refresh", "data", allow_duplicate=True),
         Input("config-path", "value"),
         State({"type": "cfg", "key": ALL}, "id"),
@@ -1110,19 +1139,24 @@ def create_app(session=None):
             session._fail(f"Не удалось загрузить {path}: {err}")
         config = session.config()
         return (*[config.get(key) for key in BASIC_FIELDS],
-                [format_value(config.get(i["key"])) for i in ids], (refresh or 0) + 1)
+                [format_value(config.get(i["key"])) for i in ids],
+                config.get("photo_engine", "classic"), (refresh or 0) + 1)
 
     @app.callback(
         Output("refresh", "data", allow_duplicate=True),
         Input("plan-upload", "contents"),
         State("plan-upload", "filename"),
+        State("photo-engine", "value"),
         State("refresh", "data"),
         prevent_initial_call=True,
     )
-    def upload_plan(contents, filename, refresh):
+    def upload_plan(contents, filename, engine, refresh):
         """Фото плана со стены: заменить карту и перерисовать."""
         if not contents:
             return refresh
+        session.overrides["photo_engine"] = engine or "classic"
+        if session.overrides["photo_engine"] == session.base_config.get("photo_engine"):
+            session.overrides.pop("photo_engine")
         try:
             plan_photo.install(session, contents, filename)
         except ValueError as err:
@@ -1171,18 +1205,20 @@ def create_app(session=None):
         State("tool-run", "value"),
         State("map", "relayoutData"),
         State("save-name", "value"),
+        State("photo-engine", "value"),
     )
     def update(_tick, _run, _save, _save_ok, _save_cancel, _pause, _step, _restart, _setup,
                _drawer, speed, speed_custom, layer, click, _refresh, _flash, *rest):
         """Одна функция на все кнопки и клики: так у каждого выхода один хозяин."""
         n = len(basic_ids)
         basic = dict(zip(BASIC_FIELDS, rest[:n]))
-        adv_values, adv_ids, tool_setup, tool_run, relayout, save_name = rest[n:]
+        adv_values, adv_ids, tool_setup, tool_run, relayout, save_name, photo_engine = rest[n:]
         session.speed = custom_speed(speed_custom) if speed == "custom" else speed
         session.layer = layer
 
         form = dict(basic)
         form.update({i["key"]: parse_value(v) for i, v in zip(adv_ids, adv_values)})
+        form["photo_engine"] = photo_engine or "classic"
 
         trigger = ctx.triggered_id
         # refresh приходит после загрузки фото: ошибку разбора не стирать, её прячет таймер

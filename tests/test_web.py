@@ -22,6 +22,7 @@ def test_advanced_groups_follow_base_yaml():
     assert "fire_spread_prob" in keys
     # основные поля и расстановка кликом в расширенные настройки не попадают
     assert "n_agents" not in keys and "fire" not in keys and "informer_positions" not in keys
+    assert "photo_engine" not in keys   # разбор фото выбирается у кнопки загрузки
     assert len(keys) == len(set(keys))
 
 
@@ -226,6 +227,9 @@ def test_bad_values_are_rejected():
         webapp.validate_config(session.config()))
     session.apply_form({"k_s": "много"})
     assert "Тяга к выходу: нужно число" in " ".join(
+        webapp.validate_config(session.config()))
+    session.apply_form({"photo_engine": "magic"})
+    assert "Разбор фото плана: classic, net или auto" in " ".join(
         webapp.validate_config(session.config()))
 
 
