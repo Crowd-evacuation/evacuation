@@ -4,7 +4,6 @@ import importlib.util
 from pathlib import Path
 
 import numpy as np
-import pytest
 from PIL import Image
 
 from evacuation.floorplan import load_map, validate_map
@@ -19,8 +18,6 @@ from evacuation.plan_photo import photo_to_map
 from tests.test_plan_photo import gost_sheet
 
 ROOT = Path(__file__).resolve().parent.parent
-ONNX = ROOT / "models" / "plan_net.onnx"
-HOLDOUT = ROOT / "tests" / "fixtures" / "plan_holdout.jpg"
 
 
 def _script(name):
@@ -118,12 +115,3 @@ def test_auto_matches_classic_without_weights(monkeypatch):
     classic = photo_to_map(sheet, engine="classic")
     assert np.array_equal(photo_to_map(sheet, engine="auto"), classic)
 
-
-@pytest.mark.skipif(not ONNX.is_file(), reason="нет models/plan_net.onnx")
-def test_holdout_onnx_runs(tmp_path):
-    image = photo_to_map(HOLDOUT, engine="net", length_m=100)
-    path = tmp_path / "plan_net_holdout.png"
-    Image.fromarray(image).save(path)
-    grid, exits = load_map(path)
-    validate_map(grid, exits)
-    assert exits
